@@ -1,25 +1,90 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>Fall Back Hero</title>
-    <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0f">
+  <title>Fall Back Hero</title>
+  <script src="ui/pewplay-theme.js"></script>
+  <link rel="stylesheet" href="ui/pewplay-ui.css">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <canvas id="game" aria-label="Fall Back Hero"></canvas>
-    <div id="touch" aria-hidden="true">
-        <div class="stick" id="stick-move"><div class="knob"></div><span>MOVE</span></div>
-        <div class="stick" id="stick-aim"><div class="knob"></div><span>FIRE</span></div>
+  <main id="app">
+    <section id="play" class="hidden" aria-label="Fall Back Hero play area">
+      <header id="head">
+        <div class="stat"><span class="stat-label">Shaft</span><span id="stat-shaft" class="stat-value">1/5</span></div>
+        <div class="stat"><span class="stat-label">Score</span><span id="stat-score" class="stat-value">0</span></div>
+        <div class="stat"><span class="stat-label">Hearts</span><span id="stat-hearts" class="stat-value">♥♥♥♥</span></div>
+        <div class="stat"><span class="stat-label">Heroes</span><span id="stat-lives" class="stat-value">3</span></div>
+        <div class="stat"><span class="stat-label">Bombs ●</span><span id="stat-bombs" class="stat-value">3</span></div>
+        <div class="topbar">
+          <button id="btn-pause" class="pp-iconbtn" type="button" aria-label="Pause">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
+          </button>
+          <button id="btn-sound" class="pp-iconbtn" type="button" aria-label="Sound on" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </header>
+      <div id="progress" aria-hidden="true"><div id="progress-fill"></div><span id="progress-lift">▼ LIFT</span></div>
+
+      <div id="stage">
+        <canvas id="game" role="img" aria-label="A collapsing mine shaft seen from above. Wick, a little lantern robot, must fall back down to the lift while the collapse front scrolls down from the top. Diamond shardlings chase him, round spitters shoot orbs, square burrowers burst out of cracked ground, spiked mines explode, and mounds spawn more shardlings."></canvas>
+        <div id="banner" aria-hidden="true"></div>
+        <div id="warn" class="hidden" aria-hidden="true">▼▼ FALL BACK ▼▼</div>
+        <div id="stick-move" class="stick" aria-hidden="true"><div class="stick-knob"></div></div>
+        <div id="stick-aim" class="stick" aria-hidden="true"><div class="stick-knob"></div></div>
+        <button id="btn-bomb" type="button" aria-label="Throw a bomb">●<span>Bomb</span></button>
+      </div>
+
+      <p id="hint">The <strong>collapse front</strong> never stops: stay below the striped rubble and reach the <strong>lift ▼</strong> at the bottom. <strong>WASD</strong> move, <strong>mouse</strong> aims, hold to fire, <strong>right-click / E</strong> throws a bomb. Diamond shardlings chase, round spitters shoot, ✕ cracks hide burrowers, mounds keep spawning — bomb the mounds.</p>
+      <p id="live" class="sr-only" aria-live="polite"></p>
+    </section>
+
+    <section id="start" class="pp-start" aria-labelledby="start-title">
+      <div class="pp-start-inner">
+        <header class="pp-start-head">
+          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#1d1430"/><path d="M0 0h52v9l-7 4-6-5-8 5-7-5-8 5-6-5-10 4z" fill="#4a3a6b"/><path d="M4 10l6 3M16 9l6 3M28 10l6 3M40 9l6 3" stroke="#ffd166" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="33" r="9" fill="#2e9f8a"/><circle cx="24" cy="33" r="9" fill="none" stroke="#fff" stroke-width="2"/><circle cx="27" cy="31" r="3" fill="#fff"/><path d="M24 24l2-5 2 5z" fill="#ffd166"/><path d="M32 36l9 3" stroke="#241a3d" stroke-width="4" stroke-linecap="round"/><path d="M15 38l-6 5 8 1z" fill="#ff7a66"/><path d="M42 24l4 6-4 6-4-6z" fill="#a06ee8"/><path d="M10 46h32" stroke="#ffd166" stroke-width="3" stroke-linecap="round"/></svg>
+          <div>
+            <h1 id="start-title" class="pp-start-title">Fall Back Hero</h1>
+            <p class="pp-start-lead">The mine is collapsing behind Wick, a little lantern robot. Fall back down five shafts to the lift — the rubble front never stops, and neither do the things living in the dark.</p>
+          </div>
+        </header>
+        <div class="pp-modes">
+          <article class="pp-mode">
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 480 150" aria-hidden="true"><rect width="480" height="150" fill="#1d1430"/><path d="M0 0h480v26l-34 12-30-14-38 14-34-14-40 14-36-14-42 14-38-14-40 14-36-14-42 14-38-14-32 12z" fill="#4a3a6b"/><g stroke="#ffd166" stroke-width="5" stroke-linecap="round"><path d="M26 30l14 7M82 29l14 7M138 30l14 7M194 29l14 7M250 30l14 7M306 29l14 7M362 30l14 7M418 29l14 7"/></g><g fill="#fff"><path d="M120 52l9 10h-18zM240 52l9 10h-18zM360 52l9 10h-18z"/></g><ellipse cx="240" cy="138" rx="210" ry="12" fill="#140d24"/><circle cx="206" cy="100" r="46" fill="#ffd166" opacity=".16"/><g><circle cx="206" cy="100" r="29" fill="#2e9f8a"/><circle cx="206" cy="100" r="29" fill="none" stroke="#fff" stroke-width="3.4"/><circle cx="216" cy="93" r="8.4" fill="#fff"/><circle cx="219" cy="93" r="3.6" fill="#241a3d"/><path d="M206 71l5.4-15 5.4 15z" fill="#ffd166"/><path d="M231 108l34 12" stroke="#241a3d" stroke-width="9" stroke-linecap="round"/><path d="M181 110l-30 20 34 3z" fill="#ff7a66"/></g><g><path d="M322 70l23 30-23 30-23-30z" fill="#a06ee8"/><path d="M322 85l11 15-11 15-11-15z" fill="#e4d4ff"/><circle cx="322" cy="100" r="4.6" fill="#241a3d"/><path d="M306 128l-8 13M338 128l8 13" stroke="#7a4fc9" stroke-width="5" stroke-linecap="round"/></g><g><circle cx="408" cy="100" r="26" fill="#e5484d"/><circle cx="408" cy="100" r="26" fill="none" stroke="#ffb3ab" stroke-width="3.4"/><path d="M408 100l-32-8" stroke="#8f2b31" stroke-width="10" stroke-linecap="round"/><circle cx="416" cy="92" r="5.4" fill="#fff"/></g><path d="M84 96l10 14-10 14-10-14z" fill="#39c2d7"/><path d="M84 103l5 7-5 7-5-7z" fill="#d8f6fb"/><path d="M440 138h-90" stroke="#ffd166" stroke-width="5" stroke-linecap="round"/></svg>
+            <h2 class="pp-mode-title">Five shafts, one way down</h2>
+            <p class="pp-mode-text">Twin-stick retreat: move, aim, hold fire, and save your <strong>bombs ●</strong> for the spawning mounds. <strong>Gentle</strong>: slower collapse, 5 heroes. <strong>Classic</strong>: 3 heroes. <strong>Heroic ×1.5</strong>: faster front, 1.5× points.</p>
+            <div class="pp-seg" role="group" aria-label="Mode">
+              <button type="button" data-mode="gentle">Gentle</button>
+              <button type="button" data-mode="classic">Classic</button>
+              <button type="button" data-mode="heroic">Heroic ×1.5</button>
+            </div>
+            <button id="btn-play" class="pp-btn primary" type="button">Fall back!</button>
+            <button id="btn-continue" class="pp-btn hidden" type="button">Continue</button>
+          </article>
+        </div>
+        <p id="record" class="pp-start-foot"></p>
+      </div>
+    </section>
+
+    <div id="overlay" class="pp-overlay hidden">
+      <div class="pp-panel" role="dialog" aria-labelledby="ov-name">
+        <div class="pp-head">
+          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#1d1430"/><path d="M0 0h52v9l-8 4-8-5-9 5-8-5-9 5-10-4z" fill="#4a3a6b"/><circle cx="24" cy="33" r="9" fill="#2e9f8a"/><circle cx="24" cy="33" r="9" fill="none" stroke="#fff" stroke-width="2"/><circle cx="27" cy="31" r="3" fill="#fff"/><path d="M42 24l4 6-4 6-4-6z" fill="#a06ee8"/><path d="M10 46h32" stroke="#ffd166" stroke-width="3" stroke-linecap="round"/></svg>
+          <div id="ov-title" class="pp-eyebrow"></div>
+          <h1 id="ov-name" class="pp-title">Fall Back Hero</h1>
+        </div>
+        <p id="ov-text" class="pp-text"></p>
+        <div id="actions" class="pp-actions">
+          <button id="ov-primary" class="pp-btn primary" type="button">Resume</button>
+          <button id="ov-secondary" class="pp-btn" type="button">Restart shaft</button>
+          <button id="ov-tertiary" class="pp-btn" type="button">Main menu</button>
+        </div>
+      </div>
     </div>
-    <button id="bomb" type="button" aria-label="Throw bomb">BOMB</button>
-    <button id="sound" type="button" aria-label="Mute sound">
-        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-            <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>
-            <path class="on" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-            <path class="off" d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        </svg>
-    </button>
-    <script src="game.js"></script>
+  </main>
+  <script src="game.js"></script>
 </body>
 </html>

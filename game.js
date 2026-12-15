@@ -1,2027 +1,1354 @@
-(() => {
-  // src/sfx.ts
-  window.AudioContext = window.AudioContext || window.webkitAudioContext;
-  window.OfflineAudioContext = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  var out = null;
-  var master = null;
-  var gains = {};
-  var buffers = {};
-  var keys = { c: 0, db: 1, d: 2, eb: 3, e: 4, f: 5, gb: 6, g: 7, ab: 8, a: 9, bb: 10, b: 11 };
-  var freq = [];
-  var bitrate = 44100;
-  var noise;
-  var Sound = class {
-    constructor(type, curve, length) {
-      this.type = type;
-      this.length = length;
-      this.curve = Float32Array.from(curve);
-    }
-    getTime(max) {
-      return (max < this.length ? max : this.length) - 0.01;
-    }
-  };
-  var Channel = class {
-    constructor(inst, notes, tempo) {
-      this.inst = inst;
-      this.size = 0;
-      this.length = 0;
-      this.data = [];
-      let sheet = notes.split("|");
-      if (sheet.length > 1) {
-        notes = "";
-        for (let i = 0; i < sheet.length; i++) {
-          notes += i % 2 ? ("," + sheet[i - 1]).repeat(parseInt(sheet[i]) - 1) : (notes ? "," : "") + sheet[i];
-        }
-      }
-      notes.split(",").forEach((code) => {
-        let div = code.match(/^([\d\.]+)/), freqs = code.match(/([a-z]+\d+)/g);
-        if (div) {
-          let time2 = tempo * parseFloat(div[1]), row = [time2];
-          this.length += time2;
-          if (freqs) {
-            if (freqs.length > this.size) {
-              this.size = freqs.length;
-            }
-            for (let i = 0; i < freqs.length; i++) {
-              let note = freqs[i].match(/([a-z]+)(\d+)/);
-              if (note) {
-                row.push(freq[parseInt(note[2]) * 12 + keys[note[1]]]);
-              }
-            }
-          }
-          this.data.push(row);
-        }
-      });
-    }
-    play(ctx2) {
-      let length = 0;
-      const inst = this.inst;
-      const vol = ctx2.createGain();
-      const osc = [];
-      vol.connect(ctx2.destination);
-      for (let i = 0; i < this.size; i++) {
-        osc[i] = ctx2.createOscillator();
-        osc[i].type = inst.type;
-        osc[i].connect(vol);
-      }
-      this.data.forEach((note) => {
-        if (inst.curve) {
-          vol.gain.setValueCurveAtTime(inst.curve, length, inst.getTime(note[0]));
-        }
-        osc.forEach((o, i) => {
-          o.frequency.setValueAtTime(note[i + 1] || 0, length);
-        });
-        length += note[0];
-      });
-      osc.forEach((o) => {
-        o.start();
-        o.stop(length);
-      });
-    }
-  };
-  var sfx_default = {
-    get ready() {
-      return out !== null;
-    },
-    async init() {
-      if (!out) {
-        out = new AudioContext();
-        master = out.createGain();
-        master.connect(out.destination);
-      }
-      if (out.state === "suspended") {
-        await out.resume();
-      }
-      const a = Math.pow(2, 1 / 12);
-      for (let n = -69; n < 50; n++) {
-        freq.push(Math.pow(a, n) * 440);
-      }
-      noise = out.createBuffer(1, bitrate * 2, bitrate);
-      const output = noise.getChannelData(0);
-      for (let i = 0; i < bitrate * 2; i++) {
-        output[i] = Math.random() * 2 - 1;
-      }
-    },
-    async sound(id, sound, freq2, time2) {
-      const ctx2 = new OfflineAudioContext(1, bitrate * time2, bitrate);
-      const vol = ctx2.createGain();
-      const curve = Float32Array.from(freq2);
-      vol.connect(ctx2.destination);
-      if (sound.curve) {
-        vol.gain.setValueCurveAtTime(sound.curve, 0, sound.getTime(time2));
-      }
-      ctx2.addEventListener("complete", (e) => buffers[id] = e.renderedBuffer);
-      if (sound.type == "custom") {
-        const filter = ctx2.createBiquadFilter();
-        filter.connect(vol);
-        filter.detune.setValueCurveAtTime(curve, 0, time2);
-        const src = ctx2.createBufferSource();
-        src.buffer = noise;
-        src.loop = true;
-        src.connect(filter);
-        src.start();
-      } else {
-        const osc = ctx2.createOscillator();
-        osc.type = sound.type;
-        osc.frequency.setValueCurveAtTime(curve, 0, time2);
-        osc.connect(vol);
-        osc.start();
-        osc.stop(time2);
-      }
-      await ctx2.startRendering();
-    },
-    async music(id, channels) {
-      const length = channels.reduce((length2, channel) => channel.length > length2 ? channel.length : length2, 0);
-      const ctx2 = new OfflineAudioContext(1, bitrate * length, bitrate);
-      ctx2.addEventListener("complete", (e) => buffers[id] = e.renderedBuffer);
-      channels.forEach((channel, i) => channel.play(ctx2));
-      await ctx2.startRendering();
-    },
-    mixer(id) {
-      if (!(id in gains)) {
-        gains[id] = out.createGain();
-        gains[id].connect(master);
-      }
-      return gains[id];
-    },
-    setMuted(muted2) {
-      if (master) {
-        master.gain.value = muted2 ? 0 : 1;
-      }
-    },
-    suspend() {
-      if (out && out.state === "running") {
-        out.suspend();
-      }
-    },
-    resume() {
-      if (out && out.state === "suspended") {
-        out.resume();
-      }
-    },
-    play(id, loop = false, mixerId = "sfx") {
-      if (out && id in buffers) {
-        let src = out.createBufferSource();
-        src.loop = loop;
-        src.buffer = buffers[id];
-        src.connect(this.mixer(mixerId));
-        src.start();
-        return src;
-      }
-      return null;
-    }
-  };
+/* Fall Back Hero — original PewPlay game.
+   Wick, a little lantern robot, falls back down five collapsing mine shafts.
+   The collapse front scrolls down from the top and never stops: reach the
+   lift at the bottom of each shaft. Twin-stick shooting, limited bombs,
+   spawning mounds, spitters, burrowers and mines. Graphics and sounds are
+   generated from code only. */
+(function () {
+  'use strict';
 
-  // src/common.ts
-  function $(query, element) {
-    return (element || document).querySelector(query);
-  }
-  function on(element, event, callback, capture = false) {
-    element.addEventListener(event, callback, capture);
-  }
-  var _Rand = class _Rand {
-    static get(max = 1, min = 0, round = true) {
-      if (max <= min) {
-        return max;
-      }
-      _Rand.seed = (_Rand.seed * 9301 + 49297) % 233280;
-      let value = min + _Rand.seed / 233280 * (max - min);
-      return round ? Math.round(value) : value;
-    }
-  };
-  _Rand.seed = Math.random();
-  var Rand = _Rand;
-  var Mode = {
-    touch: false
-  };
+  var $ = function (id) { return document.getElementById(id); };
+  var clamp = function (v, a, b) { return v < a ? a : (v > b ? b : v); };
+  var dist2 = function (ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; };
+  var TAU = Math.PI * 2;
 
-  // src/Game/Math.ts
-  var Vec = class _Vec {
-    constructor(x = 0, y = 0) {
-      this.x = x;
-      this.y = y;
-    }
-    get length() {
-      return Math.sqrt(this.x * this.x + this.y * this.y);
-    }
-    get angle() {
-      return Math.atan2(this.y, this.x);
-    }
-    set(xOrVec, y = xOrVec) {
-      if (xOrVec instanceof _Vec) {
-        this.x = xOrVec.x;
-        this.y = xOrVec.y;
-      } else {
-        this.x = xOrVec;
-        this.y = y;
-      }
-      return this;
-    }
-    add(xOrVec, y = xOrVec) {
-      if (xOrVec instanceof _Vec) {
-        this.x += xOrVec.x;
-        this.y += xOrVec.y;
-      } else {
-        this.x += xOrVec;
-        this.y += y;
-      }
-      return this;
-    }
-    sub(xOrVec, y = xOrVec) {
-      if (xOrVec instanceof _Vec) {
-        this.x -= xOrVec.x;
-        this.y -= xOrVec.y;
-      } else {
-        this.x -= xOrVec;
-        this.y -= y;
-      }
-      return this;
-    }
-    scale(value) {
-      this.x *= value;
-      this.y *= value;
-      return this;
-    }
-    tile(size) {
-      return new _Vec(Math.floor(this.x / size), Math.floor(this.y / size));
-    }
-    invert() {
-      this.x = -this.x;
-      this.y = -this.y;
-      return this;
-    }
-    normalize() {
-      const length = this.length;
-      if (length > 0) {
-        this.scale(1 / length);
-      }
-      return this;
-    }
-    clone() {
-      return new _Vec(this.x, this.y);
-    }
-  };
-  var Box = class _Box {
-    constructor(pos, width, height = width) {
-      this.pos = pos;
-      this.width = width;
-      this.height = height;
-      this._center = new Vec();
-    }
-    get center() {
-      this._center.set(
-        this.width / 2 + this.pos.x,
-        this.height / 2 + this.pos.y
-      );
-      return this._center;
-    }
-    get bottom() {
-      return this.pos.y + this.height;
-    }
-    collide({ pos, width, height }) {
-      return this.pos.x < pos.x + width && this.pos.x + this.width > pos.x && this.pos.y < pos.y + height && this.height + this.pos.y > pos.y;
-    }
-    contains({ pos, width, height }) {
-      return this.pos.x <= pos.x && this.pos.x + this.width >= pos.x + width && this.pos.y <= pos.y && this.pos.y + this.height >= pos.y + height;
-    }
-    intersect({ pos, width, height }) {
-      let Ax = Math.round(this.pos.x), Ay = Math.round(this.pos.y), AX = Ax + this.width, AY = Ay + this.height, Bx = Math.round(pos.x), By = Math.round(pos.y), BX = Bx + width, BY = By + height, Cx = Ax < Bx ? Bx : Ax, Cy = Ay < By ? By : Ay, CX = AX < BX ? AX : BX, CY = AY < BY ? AY : BY;
-      return new _Box(
-        new Vec(Cx, Cy),
-        CX - Cx,
-        CY - Cy
-      );
-    }
-  };
-
-  // src/Game/GameEngine.ts
-  var GameEvent = class {
-    constructor(type, target = null, payload = null, bubble = true) {
-      this.type = type;
-      this.target = target;
-      this.payload = payload;
-      this.bubble = bubble;
-      this.stoped = false;
-    }
-    stop() {
-      this.stoped = true;
-    }
-  };
-  var GameObject = class {
-    constructor() {
-      this.children = [];
-      this.listeners = { all: [] };
-    }
-    addChild(child) {
-      this.children.push(child);
-      child.parent = this;
-      return this;
-    }
-    removeChild(child) {
-      const index = this.children.indexOf(child);
-      if (index >= 0) {
-        this.children.splice(index, 1);
-        child.parent = null;
-      }
-    }
-    each(callback) {
-      for (let i = this.children.length - 1; i >= 0; i--) {
-        callback(this.children[i], i);
-      }
-    }
-    on(event, listener) {
-      const events = event.match(/[a-zA-Z]+/g);
-      if (!events) {
-        return;
-      }
-      events.forEach((event2) => {
-        if (!(event2 in this.listeners)) {
-          this.listeners[event2] = [];
-        }
-        this.listeners[event2].push(listener);
-      });
-    }
-    emit(event) {
-      for (const listener of this.listeners["all"]) {
-        if (event.stoped) {
-          return;
-        }
-        listener(event);
-      }
-      ;
-      if (event.type in this.listeners) {
-        for (const listener of this.listeners[event.type]) {
-          if (event.stoped) {
-            return;
-          }
-          listener(event);
-        }
-        ;
-      }
-      if (event.bubble && this.parent) {
-        this.parent.emit(event);
-      }
-    }
-    render(ctx2) {
-      this.children.forEach((child) => child.render(ctx2));
-    }
-    update(delta) {
-      this.children.forEach((child) => child.update(delta));
-    }
-  };
-  var ObjectPool = class extends GameObject {
-    constructor(factory) {
-      super();
-      this.factory = factory;
-      this.pool = [];
-    }
-    create(init = null) {
-      let item = this.pool.pop();
-      if (!item) {
-        item = this.factory();
-      }
-      this.addChild(item);
-      if (init) {
-        init(item);
-      }
-      return item;
-    }
-    removeChild(item) {
-      super.removeChild(item);
-      this.pool.push(item);
-    }
-    clear() {
-      while (this.children.length) {
-        this.removeChild(this.children[0]);
-      }
-    }
-  };
-  var ObjectSpawner = class extends ObjectPool {
-    constructor(factory, init, box, frq = 0, limit = 0) {
-      super(factory);
-      this.factory = factory;
-      this.init = init;
-      this.box = box;
-      this.frq = frq;
-      this.limit = limit;
-      this.pos = this.box.pos;
-      this.time = 0;
-    }
-    create(init = null) {
-      return !this.limit || this.children.length < this.limit ? super.create(init) : null;
-    }
-    update(delta) {
-      super.update(delta);
-      if (this.frq <= 0) {
-        return;
-      }
-      this.time += delta;
-      if (this.time > this.frq) {
-        this.time -= this.frq;
-        this.create(this.init);
-      }
-    }
-  };
-
-  // src/Game/Sprite.ts
-  var _Sprite = class _Sprite {
-    constructor() {
-    }
-    static load(src, config) {
-      return new Promise((resolve) => {
-        const image = new Image();
-        on(image, "load", () => {
-          _Sprite.image.push(image);
-          _Sprite.config = config;
-          resolve(image);
-        });
-        image.src = src;
-      });
-    }
-    static tint(ctx2, r, g, b) {
-      return new Promise((resolve) => {
-        const canvas = ctx2.canvas;
-        let image = _Sprite.image[0];
-        canvas.width = image.width;
-        canvas.height = image.height;
-        ctx2.drawImage(_Sprite.image[0], 0, 0);
-        const img = ctx2.getImageData(0, 0, canvas.width, canvas.height);
-        const data = img.data;
-        for (let i = 0; i < img.data.length; i += 4) {
-          if (!data[i + 3]) {
-            continue;
-          }
-          data[i] = Math.round(data[i] * r);
-          data[i + 1] = Math.round(data[i + 1] * g);
-          data[i + 2] = Math.round(data[i + 2] * b);
-        }
-        ctx2.putImageData(img, 0, 0);
-        image = new Image();
-        on(image, "load", () => {
-          _Sprite.image.push(image);
-          resolve(image);
-        });
-        image.src = canvas.toDataURL();
-      });
-    }
-    static draw(ctx2, name, { pos, width, height }, frame = 0, hflip = false, vflip = false) {
-      const match = name.match(/^([a-z]+)([0-9]*)$/);
-      if (!match || !(match[1] in _Sprite.config)) {
-        return;
-      }
-      const color = match[2] ? parseInt(match[2]) : 0;
-      const cfg = _Sprite.config[match[1]];
-      ctx2.save();
-      ctx2.translate(Math.round(pos.x), Math.round(pos.y));
-      ctx2.scale(hflip ? -1 : 1, vflip ? -1 : 1);
-      ctx2.drawImage(
-        _Sprite.image[color],
-        cfg[0] + frame * width,
-        cfg[1],
-        width,
-        height,
-        hflip ? -width : 0,
-        vflip ? -height : 0,
-        width,
-        height
-      );
-      ctx2.restore();
-    }
-  };
-  _Sprite.image = [];
-  var Sprite = _Sprite;
-
-  // src/Game/Weapon.ts
-  var Weapon = class extends ObjectPool {
-    constructor(factory, { frq, amm, mag }) {
-      super(factory);
-      this.factory = factory;
-      this.time = 0;
-      this.frq = frq;
-      this.ammo = amm;
-      this.magazine = mag;
-    }
-    load(ammo) {
-      this.ammo += ammo;
-      if (this.magazine && this.ammo > this.magazine) {
-        this.ammo = this.magazine;
-      }
-    }
-    create(init = null) {
-      if (this.ammo <= 0 || this.frq && this.time) {
-        return null;
-      }
-      this.ammo--;
-      this.time = this.frq;
-      return super.create(init);
-    }
-    update(delta) {
-      this.time = delta < this.time ? this.time - delta : 0;
-      super.update(delta);
-    }
-  };
-  var Bullet = class extends GameObject {
-    constructor({ spd, dmg, size, color } = {}) {
-      super();
-      this.time = 0;
-      this.spd = spd;
-      this.dmg = dmg;
-      this.size = size;
-      this.color = color;
-      this.pos = new Vec();
-      this.dir = new Vec();
-      this.box = new Box(this.pos, this.size);
-    }
-    render(ctx2) {
-      let frame = Math.floor(this.time % 200 / 50);
-      Sprite.draw(ctx2, "plasma" + this.color, this.box, 0, frame % 2 > 0, frame > 1);
-    }
-    update(delta) {
-      this.time += delta;
-      this.pos.add(this.dir.clone().scale(this.spd * delta));
-    }
-  };
-  var Grenade = class extends Bullet {
-    constructor({ spd, dmg, size, color, radius } = {}) {
-      super({ spd, dmg, size, color });
-      this.radius = radius;
-      this.aim = new Vec();
-    }
-    render(ctx2) {
-      Sprite.draw(ctx2, "grenade" + this.color, this.box);
-    }
-    update(delta) {
-      if (this.box.center.sub(this.aim).length <= this.spd * delta) {
-        this.pos.set(this.aim);
-        this.emit(new GameEvent("explode", this));
-        this.parent.removeChild(this);
-      } else {
-        super.update(delta);
-      }
-    }
-  };
-
-  // src/Game/Hero.ts
-  var Hero = class extends GameObject {
-    constructor({ hp, spd, score, lives, delay, gun, gnd } = {}) {
-      super();
-      this.dir = new Vec();
-      this.aim = new Vec();
-      this.fire = false;
-      this.time = 0;
-      this.resist = 0;
-      this.ouch = 0;
-      this.hp = hp;
-      this.max = hp;
-      this.spd = spd;
-      this.lives = lives;
-      this.delay = delay;
-      this.score = score;
-      this.pos = new Vec();
-      this.box = new Box(this.pos, 16, 24);
-      this.gun = new Weapon(() => new Bullet(gun.bul), gun);
-      this.grenades = new Weapon(() => new Grenade(gnd.bul), gnd);
-      this.addChild(this.grenades);
-      this.addChild(this.gun);
-    }
-    get alive() {
-      return this.lives > 0;
-    }
-    render(ctx2) {
-      super.render(ctx2);
-      if (!this.alive) {
-        return;
-      }
-      const look = this.aim.clone().sub(this.box.center);
-      let frame = look.y >= 0 ? 0 : 3, anim = this.time % 200, flip = anim < 200 / 2;
-      if (Math.abs(look.x) > Math.abs(look.y)) {
-        frame = anim < 200 / 2 ? 1 : 2;
-        flip = look.x > 0;
-      }
-      let name = this.resist % 500 > 250 ? "hero" : "hero2";
-      if (this.ouch > 0) {
-        name = "hero6";
-      }
-      Sprite.draw(ctx2, name, this.box, frame, flip);
-    }
-    update(delta) {
-      super.update(delta);
-      this.resist -= delta;
-      this.ouch -= delta;
-      if (this.dir.length) {
-        this.time += delta;
-      }
-      if (!this.alive || !this.fire) {
-        return;
-      }
-      this.gun.create((bullet) => {
-        const box = bullet.box;
-        const center = this.box.center;
-        bullet.dir.set(this.aim.clone().sub(center).normalize());
-        bullet.pos.set(center.sub(box.width / 2, box.height / 2));
-        this.emit(new GameEvent("fire", this, bullet));
-      });
-    }
-    launch() {
-      this.grenades.create((item) => {
-        const box = item.box;
-        const center = this.box.center;
-        item.dir.set(this.aim.clone().sub(center).normalize());
-        item.pos.set(center.sub(box.width / 2, box.height / 2));
-        item.aim.set(this.aim);
-        this.emit(new GameEvent("launch"));
-      });
-    }
-    hit(hp) {
-      if (this.resist > 0) {
-        return;
-      }
-      this.hp -= hp;
-      if (this.hp > 0) {
-        this.ouch = 250;
-        return;
-      }
-      if (--this.lives > 0) {
-        this.hp = this.max;
-        this.resist = this.delay;
-        this.emit(new GameEvent("death", this));
-        return;
-      }
-      this.hp = 0;
-      this.emit(new GameEvent("lose", this));
-    }
-    reset() {
-      this.gun.clear();
-      this.grenades.clear();
-    }
-  };
-
-  // src/Game/TileMap.ts
-  var _TileMap = class _TileMap extends GameObject {
-    constructor(level2) {
-      super();
-      this.level = level2;
-      this.width = 14;
-      this.height = 1;
-      this.size = 16;
-      const maps = _TileMap.MAPS;
-      const map = maps[level2 % maps.length];
-      let length = 0;
-      this.tiles = new Array(this.width + 1).fill(0);
-      for (let i = 0; i < map.length; i += 2) {
-        const tile = parseInt(map.charAt(i), 36);
-        const count = parseInt(map.charAt(i + 1), 36);
-        for (let j = 0; j < count; j++) {
-          if (length && length % 12 === 0) {
-            this.tiles.push(0, 0);
-            this.height++;
-          }
-          this.tiles.push(tile);
-          length++;
-        }
-      }
-      this.tiles.push(0);
-      this.loadFrames();
-    }
-    get length() {
-      return this.width * this.height;
-    }
-    get bottom() {
-      return this.height * this.size;
-    }
-    get last() {
-      return this.level >= _TileMap.MAPS.length - 1;
-    }
-    loadFrames() {
-      this.frame = [];
-      for (let y = 0; y < this.height + _TileMap.PLUS_ROWS; y++) {
-        for (let x = 0; x < this.width; x++) {
-          let frame = 0;
-          if (this.getTile(x, y) === 0 /* WALL */) {
-            frame += 1;
-            if (this.getTile(x, y - 1) === 0 /* WALL */) {
-              frame += 1;
-            }
-            if (this.getTile(x - 1, y) === 0 /* WALL */) {
-              frame += 2;
-            }
-            if (this.getTile(x + 1, y) === 0 /* WALL */) {
-              frame += 4;
-            }
-            if (this.getTile(x, y + 1) === 0 /* WALL */) {
-              frame += 8;
-            }
-          }
-          this.frame.push(frame);
-        }
-      }
-    }
-    render(ctx2) {
-      const pos = new Vec();
-      const box = new Box(pos, this.size, this.size * 1.5);
-      let i = 0;
-      for (let y = 0; y < this.height + _TileMap.PLUS_ROWS; y++) {
-        const last = y === this.height - 1;
-        for (let x = 0; x < this.width; x++) {
-          const frame = this.frame[i++];
-          if (!frame && !last) {
-            continue;
-          }
-          pos.set(x, y).scale(this.size);
-          Sprite.draw(ctx2, "cave1", box, frame);
-        }
-        pos.x += this.size;
-      }
-      super.render(ctx2);
-    }
-    setTile(x, y, tile) {
-      if (y >= 0 && y < this.height && x >= 0 && x < this.width) {
-        this.tiles[y * this.width + x] = tile;
-      }
-    }
-    getTile(x, y) {
-      return y >= 0 && y < this.height && x >= 0 && x < this.width ? this.tiles[y * this.width + x] : 0 /* WALL */;
-    }
-    getPosByTile(tile, row = -1) {
-      const start2 = row > 0 ? row : 0;
-      const end = row >= 0 ? row + 1 : this.height;
-      const result = [];
-      let i = start2 * this.width;
-      for (let y = start2; y < end; y++) {
-        for (let x = 0; x < this.width; x++) {
-          if (this.tiles[i++] === tile) {
-            result.push(new Vec(x * this.size, y * this.size));
-          }
-        }
-      }
-      return result;
-    }
-    collideX({ pos, width, height }, correct = false) {
-      let size = this.size, top = Math.floor(pos.y / size), left = Math.floor(pos.x / size), right = Math.floor((pos.x + width) / size);
-      for (let i = top * size; i < pos.y + height; i += size) {
-        let y = Math.floor(i / size);
-        if (!this.getTile(left, y)) {
-          if (correct) {
-            pos.x += (left + 1) * size - pos.x;
-          }
-          return true;
-        }
-        if (!this.getTile(right, y)) {
-          if (correct) {
-            pos.x -= pos.x + width - right * size;
-          }
-          return true;
-        }
-      }
-      return false;
-    }
-    collideY({ pos, width, height }, correct = false) {
-      let size = this.size, top = Math.floor(pos.y / size), left = Math.floor(pos.x / size), bottom = Math.floor((pos.y + height) / size);
-      for (let i = left * size; i < pos.x + width; i += size) {
-        let x = Math.floor(i / size);
-        if (!this.getTile(x, top)) {
-          if (correct) {
-            pos.y += (top + 1) * size - pos.y;
-          }
-          return true;
-        }
-        if (!this.getTile(x, bottom)) {
-          if (correct) {
-            pos.y -= pos.y + height - bottom * size;
-          }
-          return true;
-        }
-      }
-      return false;
-    }
-    createNav(pos) {
-      const target = pos.tile(this.size);
-      this.nav = new Array(this.tiles.length).fill(_TileMap.MAX_NAV);
-      this.setNav(target.x, target.y);
-    }
-    lockNav(pos) {
-      const tile = pos.tile(this.size);
-      this.nav[tile.y * this.width + tile.x] = _TileMap.MAX_NAV;
-    }
-    setDirection(item) {
-      const size = this.size;
-      const center = item.box.center;
-      const pos = center.tile(size);
-      item.dir.set(0, 0);
-      let weight = _TileMap.MAX_NAV;
-      weight = this.setDir(item, pos, new Vec(1, 0), weight);
-      weight = this.setDir(item, pos, new Vec(-1, 0), weight);
-      weight = this.setDir(item, pos, new Vec(0, 1), weight);
-      weight = this.setDir(item, pos, new Vec(0, -1), weight);
-      if (item.dir.x) {
-        if (this.getTile(pos.x, pos.y + 1)) {
-          weight = this.setDir(item, pos, new Vec(item.dir.x, 1), weight);
-        }
-        if (this.getTile(pos.x, pos.y - 1)) {
-          weight = this.setDir(item, pos, new Vec(item.dir.x, -1), weight);
-        }
-      } else if (item.dir.y) {
-        if (this.getTile(pos.x + 1, pos.y)) {
-          weight = this.setDir(item, pos, new Vec(1, item.dir.y), weight);
-        }
-        if (this.getTile(pos.x - 1, pos.y)) {
-          weight = this.setDir(item, pos, new Vec(-1, item.dir.y), weight);
-        }
-      }
-      item.dir.add(pos).scale(size).add(size / 2).sub(center).normalize();
-    }
-    setDir(item, pos, dir, weight) {
-      const nav = this.getNav(pos.x + dir.x, pos.y + dir.y);
-      if (weight > nav) {
-        item.dir = dir;
-        weight = nav;
-      }
-      return weight;
-    }
-    getNav(x, y) {
-      return y >= 0 && y < this.height && x >= 0 && x < this.width ? this.nav[y * this.width + x] : _TileMap.MAX_NAV;
-    }
-    setNav(x, y, weight = 0) {
-      if (weight >= _TileMap.MAX_NAV || !this.getTile(x, y) || weight >= this.getNav(x, y)) {
-        return;
-      }
-      this.nav[y * this.width + x] = weight++;
-      this.setNav(x + 1, y, weight);
-      this.setNav(x, y + 1, weight);
-      this.setNav(x - 1, y, weight);
-      this.setNav(x, y - 1, weight);
-    }
-  };
-  _TileMap.PLUS_ROWS = 15;
-  _TileMap.MAX_NAV = 30;
-  _TileMap.MAPS = [
-    "0316061704152113031a021a011391160219021a021a021b021b021a03184104180517061903172111031a0116011a021a0219031904180617061705180321164111011w31021831031731051631061631061632051804180314011401160213211603190319031161170312021503120215021303140114031903190319021a011a411b011a02192102190418051705193102193102193101150114310114031331150313314114031331160114311b3113711702190318042117061606150311041402120418021a011z1e581z1802192103180418041804180331180331190231190131140319033117043117053116310431163104311731033118033118023119011n211p021203150213310214021331021402133102140715021331021402133102140211611131021402133102140212031z1q211z12311a3101311831033116310531143103",
-    "0316054116310414911231031931011b311r3103142112310516310516310516310517310319331t011b02125612021a0119410119310218310371173103173104311631021201311502130131150112211101311a01311a01311a0231190331180331115611033118023119321v031705150532140432150319021a021f021a02190317043112083113073114371t211r021a02126117021541140319031a031a021q32143503133108130213021502112118021a031a031s411b411b411t31011931021831031731031831021601120315021202150318041804180518041805190319041903115711021a021a011335173517327132173517351t591r081402150114021361110114021501122111051201140512011402150114021141130114021501140215011z1e211z1d321a023118043117053115071403",
-    "0316051804149114021a03180517061309130411011j211f01122118021a021a0314331303133313031333140217011b011a02211u021a03150114021403190311611421130114011a031903122117021h0219041903154114011x5712011a0318041804180419041805132114041904180517061606160733120733120733120733120616031a0218711d211l011b01190319034118034115011203150212031403130213051202130513011306160716061121311405123214031333140113011133160219031a021b011d5911711o0117011303150212041402120414021304130214031302150114011t581m341731044115310541143106411331031831021931011t411z1132081232031732031732031732031261132132031732031732031732031732081j211t011404120213043112021204311302110431140631140714081305",
-    "0319021921011b011591130219032118031a021a31011b31011a31021931031731041704311704311704311704311721023119011c211s0318051705170517051705170418031a0112211t581e311b321a371401391201213812013813413813413714410135150333150531150631146107140854081408140812211108140854081408140811211208140854081408122111081408140854081408140814073114310631153104311731023116711131023118310231183102311731031831021903411704411704411605170516061606211407150715071606160617051706164105411704180518041921031433120412351104123511041333120321180319021a021a0112581d41125811411z1202112112021402130314021203150614611105122111711205170616021203150213031402112112021h56130141190332143205321232063212320632123205331232410433123303331433011c",
-    "0316061606129113051741041721032118310241183103311631053114310714081408140814081408140814081407311421063115053116310321183102193102193101611a311434180418041804112113211204180441180413411404173104163204143404133307123307123302173215211g411a711z125a1p3418350215350215340315330411211333041532410415320614311305133115031331126118311b01311a0131192101311a021a011b01115911011b011a04180516410516021a02126117023118033216410333150433150433140532144105311506150715071341081309130913091309130913091408170531142112043217021171311a321921311m31125612321a3419351735183418341156113301183112021a04190313211503190418041341211361041903193313411n0131135611021a023118041731041121150516310516053116043116410418041333120517061603"
-  ];
-  var TileMap = _TileMap;
-
-  // src/Game/Enemy.ts
-  var Enemy = class extends GameObject {
-    constructor(hero2, { hp, dmg, score } = {}) {
-      super();
-      this.hero = hero2;
-      this.pos = new Vec();
-      this.box = new Box(this.pos, 16);
-      this.hp = hp;
-      this.max = hp;
-      this.dmg = dmg;
-      this.score = score;
-    }
-    hit(hp) {
-      this.hp -= hp;
-      if (this.hp > 0) {
-        return;
-      }
-      this.emit(new GameEvent("kill", this));
-      this.parent.removeChild(this);
-      this.hp = this.max;
-    }
-  };
-  var EnemyCamper = class extends Enemy {
-    render(ctx2) {
-      Sprite.draw(ctx2, "camp6", this.box);
-    }
-    update(delta) {
-      super.update(delta);
-      for (const bullet of this.hero.gun.children) {
-        if (this.box.collide(bullet.box)) {
-          this.emit(new GameEvent("hit", this, bullet.dmg));
-          bullet.parent.removeChild(bullet);
-          return;
-        }
-      }
-      if (this.box.collide(this.hero.box)) {
-        this.emit(new GameEvent("hit", this.hero, this.dmg));
-        this.emit(new GameEvent("kill", this));
-        this.parent.removeChild(this);
-        return;
-      }
-    }
-  };
-  var EnemyWorm = class extends Enemy {
-    constructor(hero2, { hp, dmg, score, spd, frq } = {}) {
-      super(hero2, { hp, dmg, score });
-      this.hero = hero2;
-      this.time = 0;
-      this.frame = 0;
-      this.hitFrame = 0;
-      this.active = true;
-      this.spd = spd;
-      this.frq = frq;
-    }
-    render(ctx2) {
-      if (this.active) {
-        const frame = Math.abs(this.frame % 5 - 2);
-        Sprite.draw(ctx2, "worm1", this.box, frame);
-      }
-    }
-    update(delta) {
-      super.update(delta);
-      this.time += delta;
-      this.frame = Math.floor(this.time % this.frq / this.spd);
-      this.active = this.frame < 5;
-      if (!this.active || this.frame === this.hitFrame) {
-        return;
-      }
-      if (this.box.collide(this.hero.box)) {
-        this.hitFrame = this.frame;
-        this.emit(new GameEvent("hit", this.hero, this.dmg));
-        return;
-      }
-    }
-  };
-  var EnemyShooter = class extends EnemyCamper {
-    constructor(hero2, { hp, dmg, score, near, far, gun } = {}) {
-      super(hero2, { hp, dmg, score });
-      this.hero = hero2;
-      this.active = false;
-      this.near = near;
-      this.far = far;
-      this.gun = new Weapon(() => new Bullet(gun.bul), gun);
-      this.addChild(this.gun);
-    }
-    render(ctx2) {
-      Sprite.draw(ctx2, "shot1", this.box);
-      this.gun.render(ctx2);
-    }
-    update(delta) {
-      super.update(delta);
-      const hero2 = this.hero;
-      this.gun.each((bullet) => {
-        if (bullet.box.collide(hero2.box)) {
-          this.emit(new GameEvent("hit", hero2, bullet.dmg));
-          bullet.parent.removeChild(bullet);
-        }
-      });
-      const center = this.box.center;
-      const diff = hero2.box.center.sub(center);
-      const distance = diff.length;
-      this.active = this.active && distance < this.far || !this.active && distance < this.near && hero2.box.bottom > this.pos.y;
-      if (!this.active) {
-        return;
-      }
-      this.gun.create((bullet) => {
-        const box = bullet.box;
-        bullet.dir.set(diff.normalize());
-        bullet.pos.set(center.sub(box.width / 2, box.height / 2));
-        this.emit(new GameEvent("eject", bullet));
-      });
-    }
-  };
-  var EnemyRunner = class extends EnemyCamper {
-    constructor(hero2, { hp, dmg, score, far, gun, spd } = {}) {
-      super(hero2, { hp, dmg, score, far, gun });
-      this.hero = hero2;
-      this.dir = new Vec();
-      this.time = 0;
-      this.spd = spd;
-    }
-    render(ctx2) {
-      let frame = Math.floor(this.time % 400 / 100);
-      Sprite.draw(ctx2, "runner5", this.box, frame > 1 ? 3 - frame : frame, frame > 1);
-    }
-    update(delta) {
-      super.update(delta);
-      this.time += delta;
-    }
-  };
-  var EnemySpawner = class extends ObjectSpawner {
-    constructor(factory, init, box, { frq, limit, near, far }) {
-      super(factory, init, box, frq, limit);
-      this.factory = factory;
-      this.init = init;
-      this.box = box;
-      this.active = false;
-      this.near = near;
-      this.far = far;
-    }
-    create(init = null) {
-      return this.active ? super.create(init) : null;
-    }
-    toggle(pos) {
-      const distance = this.box.center.sub(pos).length;
-      if (distance > this.far) {
-        this.active = false;
-      } else if (!this.active && pos.y > this.box.center.y && distance < this.near) {
-        this.active = true;
-        this.emit(new GameEvent("spawn", this));
-      }
-    }
-    render(ctx2) {
-      Sprite.draw(ctx2, "hole1", this.box);
-      super.render(ctx2);
-    }
-  };
-
-  // src/Game/Txt.ts
-  var Txt = class extends GameObject {
-    constructor(pos, _text = "", width = 6, height = 8) {
-      super();
-      this.pos = pos;
-      this._text = _text;
-      this.width = width;
-      this.height = height;
-      this.box = new Box(pos, this._text.length * width, height);
-    }
-    set text(value) {
-      this._text = value;
-      this.box.width = value.length * this.width;
-    }
-    render(ctx2) {
-      const box = new Box(this.pos.clone(), this.width, this.height);
-      for (let i = 0; i < this._text.length; i++) {
-        let char = this._text.charCodeAt(i);
-        if (char < 32) {
-          box.pos.y += this.height;
-          box.pos.x = this.pos.x;
-          continue;
-        } else if (char >= 48 && char <= 57) {
-          char -= 48;
-        } else if (char >= 97 && char <= 122) {
-          char -= 87;
-        } else if (char >= 65 && char <= 90) {
-          char -= 55;
-        } else if (char === 44) {
-          char = 37;
-        } else if (char === 46) {
-          char = 36;
-        } else {
-          box.pos.x += this.width;
-          continue;
-        }
-        Sprite.draw(ctx2, "font", box, char);
-        box.pos.x += this.width;
-      }
-    }
-  };
-
-  // src/Game/Hud.ts
-  var Hud = class extends GameObject {
-    constructor(hero2, cam, map) {
-      super();
-      this.hero = hero2;
-      this.cam = cam;
-      this.satus = 0 /* start */;
-      this.text = new Txt(new Vec(3));
-      this.message = new Txt(new Vec(32, 120));
-      this.messages = [
-        "",
-        "",
-        "Game Over",
-        map.last ? "The End" : `Level ${map.level + 1} Complete`
-      ];
-      this.addChild(this.text).addChild(this.message);
-      this.update(0);
-    }
-    update(delta) {
-      const box1 = this.cam.box;
-      const box2 = this.message.box;
-      const hero2 = this.hero;
-      const hp = new String(hero2.hp + 1e3).substr(1);
-      const ammo = new String(hero2.grenades.ammo + 100).substr(1);
-      const score = new String(hero2.score + 1e6).substr(1);
-      this.text.text = `MEN ${hero2.lives}  HP ${hp}  BOMB ${ammo}  SCORE ${score}`;
-      this.message.pos.set((box1.width - box2.width) / 2, (box1.height - box2.height) / 2);
-      this.message.text = this.satus === 0 /* start */ ? Mode.touch ? "Tap to Start" : "Click to Start" : this.messages[this.satus];
-    }
-    render(ctx2) {
-      if (this.message.box.width > 0 && this.satus !== 1 /* run */) {
-        const box = this.message.box;
-        ctx2.fillStyle = "rgba(0, 0, 0, .65)";
-        ctx2.fillRect(0, Math.round(box.pos.y) - 8, this.cam.box.width, box.height + 16);
-      }
-      super.render(ctx2);
-    }
-  };
-
-  // src/Game/Item.ts
-  var Item = class extends GameObject {
-    constructor(hero2, value, frame, color) {
-      super();
-      this.hero = hero2;
-      this.value = value;
-      this.frame = frame;
-      this.color = color;
-      this.pos = new Vec();
-      this.box = new Box(this.pos, 16);
-    }
-    render(ctx2) {
-      Sprite.draw(ctx2, "item" + this.color, this.box, this.frame);
-    }
-    update(delta) {
-      if (this.box.collide(this.hero.box)) {
-        this.power();
-        this.emit(new GameEvent("item", this));
-        this.parent.removeChild(this);
-      }
-    }
-  };
-  var Medkit = class extends Item {
-    power() {
-      const hero2 = this.hero;
-      hero2.hp += this.value;
-      if (hero2.hp > hero2.max) {
-        hero2.hp = hero2.max;
-      }
-    }
-  };
-  var AmmoBox = class extends Item {
-    power() {
-      this.hero.grenades.load(this.value);
-    }
-  };
-
-  // src/config.ts
-  var config_default = {
-    cam: {
-      width: 224,
-      height: 256,
-      spd: 0.02
-    },
-    hero: {
-      hp: 100,
-      spd: 0.07,
-      score: 0,
-      lives: 3,
-      delay: 3e3,
-      gun: {
-        frq: 80,
-        amm: 99999,
-        mag: 0,
-        bul: {
-          spd: 0.4,
-          dmg: 25,
-          size: 6,
-          color: 4
-        }
-      },
-      gnd: {
-        frq: 500,
-        amm: 5,
-        mag: 10,
-        bul: {
-          spd: 0.2,
-          dmg: 150,
-          size: 10,
-          color: 2,
-          radius: 48
-        }
-      }
-    },
-    camp: {
-      hp: 20,
-      dmg: 5,
-      score: 10
-    },
-    shot: {
-      hp: 150,
-      dmg: 0,
-      score: 50,
-      near: 96,
-      far: 160,
-      gun: {
-        frq: 800,
-        amm: 9999,
-        mag: 0,
-        bul: {
-          spd: 0.1,
-          dmg: 10,
-          size: 6,
-          color: 3
-        }
-      }
-    },
-    worm: {
-      hp: 500,
-      dmg: 2,
-      score: 95,
-      spd: 100,
-      frq: 2500
-    },
-    hole: {
-      frq: 300,
-      limit: 20,
-      near: 180,
-      far: 320
-    },
-    runr: {
-      hp: 10,
-      dmg: 10,
-      spd: 0.07,
-      score: 25
-    }
-  };
-
-  // src/Game/Explosion.ts
-  var Explosion = class extends GameObject {
-    constructor() {
-      super(...arguments);
-      this.pos = new Vec();
-      this.box = new Box(this.pos, 16);
-      this.time = 0;
-      this.flip = false;
-      this.frame = 0;
-    }
-    render(ctx2) {
-      Sprite.draw(ctx2, "splash3", this.box, this.frame, this.flip);
-    }
-    update(delta) {
-      super.update(delta);
-      this.time += delta;
-      this.frame = Math.floor(this.time / 100);
-      if (this.frame > 2) {
-        this.parent.removeChild(this);
-      }
-    }
-  };
-
-  // src/Game/Camera.ts
-  var Camera = class extends GameObject {
-    constructor(hero2, { width, height, spd }, bottom) {
-      super();
-      this.hero = hero2;
-      this.bottom = bottom;
-      this.move = true;
-      this.pos = new Vec();
-      this.box = new Box(this.pos, width, height);
-      this.spd = spd;
-    }
-    update(delta) {
-      const hero2 = this.hero;
-      if (hero2.alive && hero2.box.bottom <= this.pos.y) {
-        hero2.hit(100);
-      }
-      this.pos.y += this.spd * delta;
-    }
-  };
-
-  // src/Game/GameScene.ts
-  var GameScene = class extends GameObject {
-    constructor(hero2, map) {
-      super();
-      this.hero = hero2;
-      this.map = map;
-      this.cam = new Camera(this.hero, config_default.cam, this.map.bottom);
-      this.hud = new Hud(this.hero, this.cam, this.map);
-      this.aim = new Vec();
-      this.holes = [];
-      this.camps = new ObjectPool(() => new EnemyCamper(this.hero, config_default.camp));
-      this.shots = new ObjectPool(() => new EnemyShooter(this.hero, config_default.shot));
-      this.worms = new ObjectPool(() => new EnemyWorm(this.hero, config_default.worm));
-      this.explos = new ObjectPool(() => new Explosion());
-      this.onHit = (event) => {
-        const target = event.target;
-        if (target instanceof Enemy) {
-          target.hit(event.payload);
-        }
-        if (target instanceof Hero) {
-          target.hit(event.payload);
-        }
-      };
-      this.onKill = (event) => {
-        const target = event.target;
-        this.hero.score += target.score;
-        this.createExplo(target.pos);
-      };
-      this.onDeath = (event) => {
-        const hero2 = event.target;
-        const pos = hero2.pos.clone();
-        this.createExplo(pos);
-        this.createExplo(pos.add(0, 8));
-        this.revive(hero2);
-      };
-      this.onExplode = (event) => {
-        const grenade = event.target;
-        this.camps.each((enemy) => this.explode(grenade, enemy));
-        this.shots.each((enemy) => this.explode(grenade, enemy));
-        for (const spawner of this.holes) {
-          spawner.each((enemy) => this.explode(grenade, enemy));
-        }
-      };
-      this.map.createNav(this.hero.box.center);
-      this.addChild(this.cam).addChild(this.map).addChild(this.worms).addChild(this.camps).addChild(this.shots);
-      for (const pos of this.map.getPosByTile(9 /* HERO */)) {
-        this.hero.pos.set(pos);
-      }
-      for (const pos of this.map.getPosByTile(3 /* CAMP */)) {
-        this.camps.create((item) => item.pos.set(pos));
-      }
-      for (const pos of this.map.getPosByTile(4 /* SHOT */)) {
-        this.shots.create((item) => item.pos.set(pos));
-      }
-      for (const pos of this.map.getPosByTile(5 /* WORM */)) {
-        this.worms.create((item) => {
-          item.time = pos.x * 6;
-          item.pos.set(pos);
-        });
-      }
-      for (const pos of this.map.getPosByTile(6 /* HEAL */)) {
-        let item = new Medkit(this.hero, 100, 0, 0);
-        item.pos.set(pos);
-        this.addChild(item);
-      }
-      for (const pos of this.map.getPosByTile(7 /* AMMO */)) {
-        let item = new AmmoBox(this.hero, 100, 1, 2);
-        item.pos.set(pos);
-        this.addChild(item);
-      }
-      for (const pos of this.map.getPosByTile(2 /* HOLE */)) {
-        const hole = new EnemySpawner(
-          () => new EnemyRunner(this.hero, config_default.runr),
-          (item) => item.pos.set(pos),
-          new Box(pos, 16, 16),
-          config_default.hole
-        );
-        this.holes.push(hole);
-        this.addChild(hole);
-      }
-      this.addChild(this.hero).addChild(this.explos);
-      this.bind();
-    }
-    bind() {
-      this.on("all", (event) => sfx_default.play(event.type));
-      this.on("hit", this.onHit);
-      this.on("kill", this.onKill);
-      this.on("death", this.onDeath);
-      this.on("explode", this.onExplode);
-      this.on("lose", (event) => {
-        this.hud.satus = 2 /* lose */;
-      });
-      this.on("win", (event) => {
-        this.hud.satus = 3 /* win */;
-      });
-    }
-    revive(hero2) {
-      const map = this.map;
-      let row = Math.floor(this.cam.box.bottom / map.size);
-      if (row >= map.height) {
-        row = map.height - 1;
-      }
-      const pos = map.getPosByTile(1 /* GROUND */, row);
-      const i = pos.length > 1 ? Rand.get(pos.length - 1) : 0;
-      hero2.hp = hero2.max;
-      hero2.pos.set(pos[i]);
-    }
-    explode(grenade, item) {
-      const center = grenade.box.center;
-      const dist = item.box.center.sub(center).length;
-      this.createExplo(grenade.pos);
-      if (grenade.radius >= dist) {
-        this.emit(new GameEvent("hit", item, grenade.dmg));
-      }
-    }
-    createExplo(pos) {
-      this.explos.create((item) => {
-        item.pos.set(pos);
-        item.time = 0;
-        item.flip = Math.random() < 0.5;
-        item.frame = 0;
-      });
-    }
-    render(ctx2) {
-      ctx2.save();
-      ctx2.clearRect(0, 0, ctx2.canvas.width, ctx2.canvas.height);
-      ctx2.translate(0, -Math.round(this.cam.pos.y));
-      super.render(ctx2);
-      ctx2.restore();
-      this.hud.render(ctx2);
-    }
-    update(delta) {
-      this.hud.update(delta);
-      if (this.hud.satus !== 1 /* run */) {
-        return;
-      }
-      super.update(delta);
-      this.updateProjectile(delta);
-      this.updateHero(delta);
-      this.updateMap();
-      this.updateSpawners(delta);
-    }
-    updateHero(delta) {
-      const hero2 = this.hero;
-      const map = this.map;
-      const cam = this.cam;
-      const bottom = cam.box.bottom - hero2.box.bottom;
-      if (hero2.dir.x) {
-        hero2.pos.x += hero2.dir.x * hero2.spd * delta;
-        map.collideX(hero2.box, true);
-      }
-      if (hero2.dir.y && (hero2.dir.y < 0 || bottom > 0)) {
-        hero2.pos.y += hero2.dir.y * hero2.spd * delta;
-        map.collideY(hero2.box, true);
-      }
-      if (hero2.box.bottom >= map.bottom) {
-        hero2.emit(new GameEvent("win", hero2));
-      }
-      hero2.aim.set(this.aim).add(-cam.pos.x, cam.pos.y);
-    }
-    updateProjectile(delta) {
-      this.hero.gun.each((item) => {
-        if (this.map.collideX(item.box) || this.map.collideY(item.box)) {
-          item.parent.removeChild(item);
-        }
-      });
-      this.hero.grenades.each((item) => {
-        if (this.map.collideX(item.box) || this.map.collideY(item.box)) {
-          item.emit(new GameEvent("explode", item));
-          item.parent.removeChild(item);
-        }
-      });
-      this.shots.each((enemy) => {
-        enemy.gun.each((item) => {
-          if (this.map.collideX(item.box) || this.map.collideY(item.box)) {
-            item.parent.removeChild(item);
-          }
-        });
-      });
-    }
-    updateMap() {
-      this.map.createNav(this.hero.box.center);
-      for (const spawner of this.holes) {
-        for (const item of spawner.children) {
-          this.map.lockNav(item.box.center);
-        }
-      }
-    }
-    updateSpawners(delta) {
-      for (const spawner of this.holes) {
-        spawner.toggle(this.hero.pos);
-        for (const item of spawner.children) {
-          this.map.setDirection(item);
-          const speed = item.spd * delta;
-          item.pos.add(item.dir.x * speed, item.dir.y * speed);
-        }
-      }
-    }
-    pointer(x, y) {
-      this.aim.set(x, y);
-    }
-    input(keys3, down) {
-      let x = 0;
-      let y = 0;
-      if (keys3["KeyA" /* LEFT */]) {
-        x -= 1;
-      }
-      if (keys3["KeyD" /* RIGHT */]) {
-        x += 1;
-      }
-      if (keys3["KeyW" /* UP */]) {
-        y -= 1;
-      }
-      if (keys3["KeyS" /* DOWN */]) {
-        y += 1;
-      }
-      this.hero.dir.set(x, y).normalize();
-      this.hero.fire = keys3[0 /* FIRE */] === true;
-      if (keys3[2 /* ALT */] && down) {
-        this.hero.launch();
-      }
-    }
-  };
-
-  // src/Game/IntroScene.ts
-  var IntroScene = class extends GameObject {
-    constructor() {
-      super();
-      this.title = new Txt(new Vec(32, 24), "F a l l  B a c k  H e r o");
-      this.story = new Txt(
-        new Vec(6, 56),
-        "In 2091 a meteor landed on Earth,\nand an alien lifeform arrived with\nit. Not far from the impact site,\nthe creatures settled in a cave.\n\nAn elite squad of 3 men has been\nsent into the cave to secure the\narea for further research.\n\nBut then suddenly..."
-      );
-      this.help = new Txt(new Vec(8, 172), "");
-      this.hint = new Txt(new Vec(72, 220), "");
-      this.addChild(this.title).addChild(this.story).addChild(this.help).addChild(this.hint);
-    }
-    render(ctx2) {
-      ctx2.save();
-      ctx2.fillStyle = "#000";
-      ctx2.fillRect(0, 0, ctx2.canvas.width, ctx2.canvas.height);
-      if (Mode.touch) {
-        this.help.text = "  Move     Aim, fire    Bomb\n\nLeft pad   Right pad   Button";
-        this.hint.text = "Tap to start";
-        this.help.pos.x = 25;
-      } else {
-        this.help.text = " Move        Fire         Bomb\n\nW A S D   Left Click   Right Click";
-        this.hint.text = "Click to start";
-        this.help.pos.x = 8;
-      }
-      this.hint.pos.x = Math.round((ctx2.canvas.width - this.hint.box.width) / 2);
-      super.render(ctx2);
-      ctx2.restore();
-    }
-    pointer(x, y) {
-    }
-    input(keys3, down) {
-    }
-  };
-
-  // src/assets/texture.json
-  var texture_default = {
-    cave: [0, 0],
-    hero: [0, 24],
-    font: [0, 48],
-    item: [64, 24],
-    splash: [112, 24],
-    worm: [160, 24],
-    runner: [208, 24],
-    plasma: [64, 40],
-    camp: [231, 40],
-    hole: [240, 24],
-    shot: [247, 40],
-    grenade: [256, 24]
-  };
-
-  // src/assets/texture.png
-  var texture_default2 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAARAAAAA4BAMAAADHrLrJAAAAD1BMVEUAAAAAAABeXl6wsLD////RGX2eAAAAAXRSTlMAQObYZgAACQFJREFUWMOMVwt23CAMJGoOUKs9AAgfoAs+QF/s+5+pM0KYl335VN61kAzSMJLZJKX0iiv9TUkswyplg5RsySxBtiEYS0pwig4HJ8BlWwimmt3rVSVLTjnWw2YssZRLmQEFT7Pc61+BgxdDMJIpYGChGj4zUFElToNTCkwPbZrNdAGRUnIiMs4wXmZzfTHC8PW6qUPLGJuujfwNAQKIJSbyQBTLsSOkgOWuTSP2cCwggvWEM9Koy1hfYBMnxSlbGdb667peL4jQhz059cpAVDqphR+C0b1UwxEyEiGfemYL/Gsjhtn4zNJqyL3+IIrzOgZlyho6tTPA1FIGBqFFl+slyRz5ZERZT9oY087BxNpIJFqMHCeQHFdMiGbUu5J+h23DxnofRIHWQDwwm2wAj3CTEYNfmdYCygoQQE7gOCGisQVMe2KEYr48GFmiNzezpKkMDRc3kGezS6T3OIvQskpD6cchixHWL0eTwYoev3fu2d+F02AEhq8vsYFglJJlgF49Et/FSAcdvffZI1LeM0Fj9IhOx4KwdDGljp1rAFiAwEQwB71EF5Beuwtrz4U2e3roRa3Ot277UGaPmY5pE0Bs5GbUYH4kCRhqbb3aNmpagmKargv16pE48O78TnH4g5EJgBxNQFme35onQKlRemsWTWrjAJnEzEBmwWP9hBFPtHZ+M7LOkZFaqD6QVEMCQLM4U4OYtsW5ItCUGpniwBt6NmHR+7fmuUeeGXmWZEhtIKSa5297ByTTpi5XaGuiQ+StLLGyJJrcd4wnT2+NsZmDqo+BOI6K20kAe5NezK49W9lL2Ts00uHhbsVdAqCc6dduNgbQkfiDt8a5m0zIp4xMOYGmAwhy9trz3s5mrWfcT3s7894B92xv8BMWZu4Ndjv3DtvAk8Y5NAHouxJJjKD1SyA7Y9bakIhAYPUdjtbpACDpe++V49Ovt97bWbubve+H6TovoNI6hxZT0dRfM1INuQGkAkZ7qw4EaTIS9QaXnAOI0Bxg8Q0gGMy3ZjGyPTNSRsLvShN7dfpBCJOyRMxLYwcHsOtOc68BBLPpxbNka+cKHefmOln/l5GdcVvNiMrguTXDqGfwYACWgYD5GrFEbTi1NtypmUDvHlklieMvTyLsux4Rbre1LIiKQUJyXqn2TghZ4CUNgt7kDPYUAexBWfRIHCT3WxP5ww2h/hqIORU5GcnO6fT4GUBGiQQmfWxazjgb7m2gpkvK6oXokSiRy/r11m+AJIxQhQSN3Cl1KINutVmt8LM41o2PCQTFIocwMMF6FV09sprU5t+sKkX9CfR3QJL4Pf6vMKgEnYUjd0tOMQ2SoXFhrnC2xK+3vfut0XWyyoT2GSMpuZoS9tIv20+/PetECeQp57VcEpANG2DfB+aqJddfV9P7wk7jeOKy1hqTWafeOty4PWuCkN6RC5lbW+FLLirqlCqM8BJ87cUHA9DrVY/LTXgpWq/WygSA/BUdAFuH9j8BUN1nTRD1OFuqNdd6sojOjPxSsZdHlg28iCqLm0nMr8dxPDYm7I2Kr389U/p9bgHEwEgZADp1O6724PzjhFar29asQD+op10v9Cy+cgD/0RtocWZKU/76ZnzEiEaULIH47fF4VOz013nqln6gELW2Py+IQYKQ2OVf8VWU5TYIA7HbA4DIASK5B6ghB2hq7n+mzghckrxuXz82r7LLEIJhOtLgTQSB2g7fGAzwGYZo1aKUerlDGmCWTLyldGwgclRE2Y4DM7erKwNYk+Uq4nmBab1SqEjWVOsuMWSE1PjFX/nluhwvRMR8Z6DxgHBiLBKUw+XutbEfeya2+6XVhASTx3W93TgvUI7CFJgi0263XKSXL0GiSBHZl5IriMZiJmL2SMRNNQmAESIuDlCmXlq7V+B+lEx0InGtNyoWAmbdULM8aAgrLZzgbhhWXZGg+5VEoMmWNKtCTtn7L1CVSUSRiSqTwG5etYvDn4i4QjEwg901NypCSQhauYMKysOb7p5rSGFBakKSiK9r/8EoyYlY9y+0hlaTQBVPVXCwmZpOJJ2f4V1GgSQAFAe1gWvEJFF1LQK3pNM9tI2lHKEMCcVEIgwM6/B3bhW2+k0g7wBlzhwfilXUcb/cM3wN79I1AYLU2ygSgCSxhEspBi7eLFjaZjFIQkLAJfXww9HDf6DFMAlgJYoFAD7ZN3dsDbjW1mCzEmCbevg5stE1CSmp4q8FioEYXDLPqi2SEPE3EcZ0jcZBgCNgphjXBIwfHWh0DU8auKYU3BRkBZit2chgDdpdg+wYBeHatK8STyLz0BcTZ3ISwEbDzh760RHPzKA6eKpuLkXAv6ufI8Ilgl55jrh5jQdaP953EiKGU5BJRAVk9CQAKzueBBNRLb0iS9Sq9eOjrIESMLREPJMkqPSTNbg6YRkeHYQg+bMgNMeeEsXm+kbXEAcR4aIIS6+40jHWvcK9zqBRjElZr67GSyQSIo6X34xlvENOAiGDAgmpOZEP/www8+359n0KczZs3S3/Hp7ySYBEjZiIEkMNnx/TszOGPVwpNfVkpV67Pv6lfQ+fHotUjZPQJGLRCSD9ExdzQW7tCJ8eokmUnXy7z9S4ScgSyG8dx/h7iCybmBbuWewbYBCR5ERoHU+JEH1c7D2pyftWS9676pMIQlNHEnCDnp+BbyjWDOvzVUyDqD4U8Fmsjg5xjiPeQEQ3J7InAbyaieiEHsffEEvdikCTuBwbtInhf8VSpAg0iUvJm5Y0f+Z8Zcs7/PjaWmij5c2+tz44vg1f2UGLG+CdMXO2zcfnjZFJhNcWs5Zc8igSX8MXY4NNAIjnNeaev2f2OT7/R8NzLzM5ZfQxi9zxv3wkYlLTz0vJVXtuSON88AefaLz5EDp9JXZC74x+a4MIkMCYLFydJyIkwZFJZFO1kqAG7jqI+FTPC3q9PS/PxdSfLUdfFWGnDaYIX4qXa9HXn4IwMliI6qKH52YQcdnGemNbEmL719TMwacJjeyeiLAd1FlY4CMl+Rmfi/Ia9GYVjozwRreN7DwVawizWM/OLNbz22kACnHyau0kspiBRwyLgMr+n+zb2CQGcAEMHr8APUpSJ9zbvk0AAAAASUVORK5CYII=";
-
-  // src/main.ts
-  /*!
-   * Fall Back Hero
-   * Original game (js13kGames 2019): game & level design by Tayrassin,
-   * music by Gotshi, development by Tricsi. MIT License.
-   *
-   * PewPlay edition: responsive full-window layout, crisp scaling,
-   * twin-stick touch controls, on-screen mute button, pause when hidden.
-   */
-  var STORE = "fall-back-hero:";
-  var GW = config_default.cam.width;
-  var GH = config_default.cam.height;
-  var buffer = document.createElement("canvas");
-  var ctx = buffer.getContext("2d", { willReadFrequently: true });
-  var screen = $("#game");
-  var sctx = screen.getContext("2d");
-  var touchLayer = $("#touch");
-  var soundBtn = $("#sound");
-  var bombBtn = $("#bomb");
-  var keys2 = {};
-  var level = 0;
-  var hero = new Hero(config_default.hero);
-  var intro = new IntroScene();
-  var scene = new GameScene(hero, new TileMap(level));
-  var time = performance.now();
-  var running = false;
-  var loaded = false;
-  var music = null;
-  var musicOn = true;
-  var muted = false;
-  var lastStatus = -1;
-  var statusTime = 0;
-  var volume = 0.2;
-  var view = { x: 0, y: 0, w: GW, h: GH, scale: 1, layout: "none" };
-  var mouse = { fire: false, active: false };
-  var STICK_RADIUS = 46;
-  var moveStick = makeStick("#stick-move");
-  var aimStick = makeStick("#stick-aim");
-  var direct = { id: -1, x: 0, y: 0 };
-  var lastAim = { x: 0, y: 1 };
-  function makeStick(sel) {
-    const el = $(sel);
-    return { id: -1, ox: 0, oy: 0, x: 0, y: 0, rest: { x: 0, y: 0 }, el, knob: $(".knob", el) };
-  }
-  function load(key) {
-    try {
-      return localStorage.getItem(STORE + key);
-    } catch (e) {
-      return null;
-    }
-  }
-  function save(key, value) {
-    try {
-      localStorage.setItem(STORE + key, value);
-    } catch (e) {
-    }
-  }
-  function setTouchMode(touch) {
-    if (Mode.touch === touch) {
-      return;
-    }
-    Mode.touch = touch;
-    document.body.classList.toggle("touch", touch);
-    layout();
-  }
-  function clamp(v, min, max) {
-    return v < min ? min : v > max ? max : v;
-  }
-  function layout() {
-    const W = window.innerWidth;
-    const H = window.innerHeight;
-    let ax = 0, ay = 0, aw = W, ah = H;
-    view.layout = "none";
-    if (Mode.touch) {
-      const bottom = clamp(Math.round(H * 0.3), 170, 280);
-      const side = clamp(Math.round(W * 0.18), 130, 230);
-      const sBottom = Math.min(W / GW, (H - bottom) / GH);
-      const sSide = Math.min((W - side * 2) / GW, H / GH);
-      if (sBottom >= sSide) {
-        view.layout = "bottom";
-        ah = H - bottom;
-      } else {
-        view.layout = "sides";
-        ax = side;
-        aw = W - side * 2;
-      }
-    }
-    const scale = Math.max(0.1, Math.min(aw / GW, ah / GH));
-    view.scale = scale;
-    view.w = Math.round(GW * scale);
-    view.h = Math.round(GH * scale);
-    view.x = Math.round(ax + (aw - view.w) / 2);
-    view.y = Math.round(ay + (ah - view.h) / 2);
-    if (view.layout === "bottom") {
-      view.y = 0;
-    }
-    const dpr = window.devicePixelRatio || 1;
-    screen.style.left = view.x + "px";
-    screen.style.top = view.y + "px";
-    screen.style.width = view.w + "px";
-    screen.style.height = view.h + "px";
-    screen.width = Math.max(1, Math.round(view.w * dpr));
-    screen.height = Math.max(1, Math.round(view.h * dpr));
-    if (view.layout === "bottom") {
-      const top = view.y + view.h;
-      const cy = top + (H - top) / 2;
-      moveStick.rest = { x: W * 0.22, y: cy + 8 };
-      aimStick.rest = { x: W * 0.78, y: cy + 8 };
-      place(bombBtn, W / 2, cy - 22);
-      soundBtn.style.left = W / 2 - 22 + "px";
-      soundBtn.style.top = H - 52 + "px";
-      soundBtn.style.right = "auto";
-    } else if (view.layout === "sides") {
-      const lx = view.x / 2;
-      const rx = W - lx;
-      moveStick.rest = { x: lx, y: H * 0.62 };
-      aimStick.rest = { x: rx, y: H * 0.66 };
-      place(bombBtn, rx, H * 0.28);
-      soundBtn.style.left = lx - 22 + "px";
-      soundBtn.style.top = "10px";
-      soundBtn.style.right = "auto";
-    } else {
-      soundBtn.style.left = "auto";
-      soundBtn.style.top = "10px";
-      soundBtn.style.right = "10px";
-    }
-    for (const stick of [moveStick, aimStick]) {
-      if (stick.id < 0) {
-        showStick(stick, stick.rest.x, stick.rest.y, 0, 0);
-      }
-    }
-    draw();
-  }
-  function place(el, x, y) {
-    el.style.left = Math.round(x - el.offsetWidth / 2) + "px";
-    el.style.top = Math.round(y - el.offsetHeight / 2) + "px";
-  }
-  function showStick(stick, ox, oy, dx, dy) {
-    stick.el.style.transform = `translate(${Math.round(ox)}px, ${Math.round(oy)}px)`;
-    stick.knob.style.transform = `translate(${Math.round(dx)}px, ${Math.round(dy)}px)`;
-    stick.el.classList.toggle("active", stick.id >= 0);
-  }
-  function toGame(clientX, clientY) {
-    return {
-      x: (clientX - view.x) / view.w * GW,
-      y: (clientY - view.y) / view.h * GH
+  function mulberry32(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-  function onPicture(x, y) {
-    return x >= view.x && x <= view.x + view.w && y >= view.y && y <= view.y + view.h;
-  }
-  function stickVec(stick) {
-    let dx = (stick.x - stick.ox) / STICK_RADIUS;
-    let dy = (stick.y - stick.oy) / STICK_RADIUS;
-    const len = Math.sqrt(dx * dx + dy * dy);
-    if (len > 1) {
-      dx /= len;
-      dy /= len;
+
+  var W = 640;                 // world width in logical units
+  var FRONT = 46;              // collapse front lethal depth below camera top
+  var MODES = {
+    gentle: { label: 'Gentle', scroll: 25, lives: 5, hearts: 5, bombs: 5, mul: 1, enemy: 0.85 },
+    classic: { label: 'Classic', scroll: 37, lives: 3, hearts: 4, bombs: 3, mul: 1, enemy: 1 },
+    heroic: { label: 'Heroic', scroll: 47, lives: 3, hearts: 4, bombs: 3, mul: 1.5, enemy: 1.15 }
+  };
+  var SHAFT_NAMES = ['The Lantern Gallery', 'Crystal Throat', 'The Old Workings', 'Ember Deep', 'The Last Lift'];
+
+  var canvas = $('game'), ctx = canvas.getContext('2d');
+  var viewW = W, viewH = 720, scale = 1, offX = 0, offY = 0, dpr = 1;
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  var PALETTES = {
+    dark: {
+      floor: '#2a1e47', floor2: '#241a3d', speckle: '#3a2c5c', crack: '#1b1233',
+      wall: '#4a3a6b', wallEdge: '#6b559c', wallDark: '#33254f', outside: '#140d24',
+      rubble: '#55427f', rubble2: '#3a2c5c', dark: 0.52
+    },
+    light: {
+      floor: '#ecdcba', floor2: '#e6d3ab', speckle: '#d3bd8d', crack: '#bfa677',
+      wall: '#b39d6d', wallEdge: '#cdb181', wallDark: '#97804f', outside: '#7d6742',
+      rubble: '#96794f', rubble2: '#7c6238', dark: 0.16
     }
-    return { x: dx, y: dy, len: len > 1 ? 1 : len };
+  };
+  function pal() { return PALETTES[document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark']; }
+
+  /* ---------- storage ---------- */
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem('fall-back-hero:' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem('fall-back-hero:' + k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
+    del: function (k) { try { localStorage.removeItem('fall-back-hero:' + k); } catch (e) { /* ignore */ } }
+  };
+
+  /* ---------- audio (all from code) ---------- */
+  var audio = { ctx: null, master: null, muted: !!store.get('muted', false), lastShot: 0 };
+  function audioInit() {
+    if (audio.ctx) { if (audio.ctx.resume) audio.ctx.resume(); return; }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audio.ctx = new AC();
+    audio.master = audio.ctx.createGain();
+    audio.master.gain.value = audio.muted ? 0 : 0.5;
+    audio.master.connect(audio.ctx.destination);
   }
-  function advance() {
-    if (performance.now() - statusTime < 700) {
-      return;
+  function tone(freq, dur, type, vol, slideTo) {
+    if (!audio.ctx || audio.muted) return;
+    var t = audio.ctx.currentTime;
+    var o = audio.ctx.createOscillator(), g = audio.ctx.createGain();
+    o.type = type || 'square'; o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
+    g.gain.setValueAtTime(vol || 0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(audio.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  function noiseBurst(dur, vol, low) {
+    if (!audio.ctx || audio.muted) return;
+    var t = audio.ctx.currentTime;
+    var len = Math.floor(audio.ctx.sampleRate * dur);
+    var buf = audio.ctx.createBuffer(1, len, audio.ctx.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    var src = audio.ctx.createBufferSource(); src.buffer = buf;
+    var f = audio.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = low || 900;
+    var g = audio.ctx.createGain(); g.gain.value = vol || 0.3;
+    src.connect(f); f.connect(g); g.connect(audio.master);
+    src.start(t);
+  }
+  var sfx = {
+    shoot: function () { var n = performance.now(); if (n - audio.lastShot < 70) return; audio.lastShot = n; tone(880 + Math.random() * 160, 0.07, 'square', 0.05, 320); },
+    hit: function () { tone(300, 0.06, 'triangle', 0.08, 180); },
+    kill: function () { tone(520, 0.14, 'triangle', 0.12, 90); noiseBurst(0.12, 0.1, 1400); },
+    boom: function () { noiseBurst(0.5, 0.5, 500); tone(90, 0.45, 'sine', 0.35, 40); },
+    hurt: function () { tone(200, 0.22, 'sawtooth', 0.16, 70); },
+    pickup: function () { tone(660, 0.09, 'sine', 0.14); setTimeout(function () { tone(990, 0.12, 'sine', 0.14); }, 70); },
+    crystal: function () { tone(1320, 0.1, 'sine', 0.1, 1760); },
+    spit: function () { tone(420, 0.12, 'sine', 0.07, 180); },
+    warn: function () { tone(1180, 0.07, 'square', 0.05); },
+    clear: function () { [523, 659, 784, 1046].forEach(function (f, i) { setTimeout(function () { tone(f, 0.22, 'triangle', 0.16); }, i * 110); }); },
+    over: function () { [392, 330, 262, 196].forEach(function (f, i) { setTimeout(function () { tone(f, 0.3, 'triangle', 0.16); }, i * 160); }); }
+  };
+
+  /* ---------- game state ---------- */
+  var G = {
+    screen: 'start',          // start | playing | paused | panel
+    mode: store.get('mode', 'classic'),
+    level: 1, loop: 0, score: 0, lives: 3, hearts: 4, bombs: 3,
+    camY: 0, autoY: 0, len: 3000, time: 0, shake: 0, frozen: false,
+    wallsL: [], wallsR: [], rocks: [], enemies: [], bullets: [], orbs: [],
+    bombsFlying: [], pickups: [], particles: [], floaters: [], rings: [],
+    kills: 0, crystals: 0, warnT: 0, bannerT: 0, panelKind: ''
+  };
+  if (!MODES[G.mode]) G.mode = 'classic';
+  var P = { x: 320, y: 200, vx: 0, vy: 0, r: 16, aim: Math.PI / 2, fireCd: 0, invuln: 0, moveAng: Math.PI / 2, moving: false };
+  var input = { keys: {}, mouseX: 320, mouseY: 420, mouseDown: false, mouseSeen: false,
+                stickMove: null, stickAim: null };
+
+  function modeCfg() { return MODES[G.mode]; }
+  function scrollSpeed() { return modeCfg().scroll + (G.level - 1) * 4 + G.loop * 7; }
+
+  function wallInset(arr, y) {
+    var i = clamp(Math.floor(y / 160), 0, arr.length - 2);
+    var f = clamp((y - i * 160) / 160, 0, 1);
+    return arr[i] * (1 - f) + arr[i + 1] * f;
+  }
+  function leftWall(y) { return wallInset(G.wallsL, y); }
+  function rightWall(y) { return W - wallInset(G.wallsR, y); }
+
+  /* ---------- level generation (seeded, always has a path) ---------- */
+  function genLevel(level, loop) {
+    var rng = mulberry32(7300 + level * 977 + loop * 131);
+    G.len = 2400 + level * 450;
+    var segs = Math.ceil(G.len / 160) + 2, i, y;
+    G.wallsL = []; G.wallsR = [];
+    var a = 40, b = 40;
+    for (i = 0; i < segs; i++) {
+      a = clamp(a + (rng() - 0.5) * 56, 22, 92);
+      b = clamp(b + (rng() - 0.5) * 56, 22, 92);
+      G.wallsL.push(a); G.wallsR.push(b);
     }
-    if (!running) {
-      if (!loaded) {
-        return;
+    // rocks, retrying until a top-to-bottom path exists on a coarse grid
+    for (var attempt = 0; attempt < 60; attempt++) {
+      G.rocks = [];
+      var n = 9 + level * 3;
+      for (i = 0; i < n; i++) {
+        y = 520 + rng() * (G.len - 1050);
+        var r = 26 + rng() * 34;
+        var x = leftWall(y) + r + 14 + rng() * Math.max(10, (rightWall(y) - leftWall(y) - 2 * r - 28));
+        G.rocks.push({ x: x, y: y, r: r, seed: rng() * 10 });
       }
-      running = true;
-      unlockAudio();
+      if (pathExists()) break;
     }
-    switch (scene.hud.satus) {
-      case 1 /* run */:
-        break;
-      case 0 /* start */:
-        scene.hud.satus = 1 /* run */;
-        break;
-      case 3 /* win */:
-        if (++level < TileMap.MAPS.length) {
-          hero.reset();
-          scene = new GameScene(hero, new TileMap(level));
-          break;
+    G.enemies = []; G.bullets = []; G.orbs = []; G.bombsFlying = [];
+    G.pickups = []; G.particles = []; G.floaters = []; G.rings = [];
+
+    function freePos(yMin, yMax, clear) {
+      for (var t = 0; t < 40; t++) {
+        var yy = yMin + rng() * (yMax - yMin);
+        var xx = leftWall(yy) + 46 + rng() * Math.max(10, rightWall(yy) - leftWall(yy) - 92);
+        if (dist2(xx, yy, 320, 210) < 340 * 340) continue;
+        var ok = true;
+        for (var j = 0; j < G.rocks.length; j++) {
+          if (dist2(xx, yy, G.rocks[j].x, G.rocks[j].y) < Math.pow(G.rocks[j].r + clear, 2)) { ok = false; break; }
         }
-      default:
-        level = 0;
-        hero = new Hero(config_default.hero);
-        scene = new GameScene(hero, new TileMap(level));
-        break;
+        if (ok) for (var k = 0; k < G.enemies.length; k++) {
+          if (dist2(xx, yy, G.enemies[k].x, G.enemies[k].y) < 90 * 90) { ok = false; break; }
+        }
+        if (ok) return { x: xx, y: yy };
+      }
+      return null;
     }
-  }
-  function bomb() {
-    if (running && scene.hud.satus === 1 /* run */) {
-      scene.hero.launch();
+    function addEnemy(type, pos) {
+      if (!pos) return null;
+      var hp = { shardling: 2, spitter: 6, burrower: 4, nest: 22, mine: 1 }[type];
+      var e = { type: type, x: pos.x, y: pos.y, vx: 0, vy: 0, hp: hp, maxhp: hp,
+                r: { shardling: 15, spitter: 20, burrower: 17, nest: 30, mine: 14 }[type],
+                t: rng() * 10, state: type === 'burrower' ? 'hidden' : 'idle',
+                cd: 1 + rng() * 2, spawns: 0, flash: 0, seed: rng() * 10 };
+      G.enemies.push(e);
+      return e;
     }
-  }
-  function applyInput() {
-    const hero2 = scene.hero;
-    const cam = scene.cam;
-    let x = 0, y = 0;
-    if (keys2.KeyA || keys2.ArrowLeft) x -= 1;
-    if (keys2.KeyD || keys2.ArrowRight) x += 1;
-    if (keys2.KeyW || keys2.ArrowUp) y -= 1;
-    if (keys2.KeyS || keys2.ArrowDown) y += 1;
-    hero2.dir.set(x, y).normalize();
-    if (moveStick.id >= 0) {
-      const v = stickVec(moveStick);
-      if (v.len > 0.18) {
-        const m = Math.min(1, v.len / 0.6) / v.len;
-        hero2.dir.set(v.x * m, v.y * m);
+    var i2;
+    for (i2 = 0; i2 < 2 + level; i2++) addEnemy('nest', freePos(800, G.len - 600, 60));
+    for (i2 = 0; i2 < 2 + level; i2++) addEnemy('spitter', freePos(650, G.len - 520, 44));
+    for (i2 = 0; i2 < 2 + level; i2++) addEnemy('burrower', freePos(700, G.len - 520, 40));
+    for (i2 = 0; i2 < 4 + level * 2; i2++) addEnemy('mine', freePos(600, G.len - 480, 34));
+    for (i2 = 0; i2 < 5 + level * 3; i2++) {
+      var c = freePos(560, G.len - 520, 30);
+      if (c) for (var s = 0; s < 3; s++) addEnemy('shardling', { x: c.x + (rng() - 0.5) * 90, y: c.y + (rng() - 0.5) * 90 });
+    }
+    // crystal arcs
+    for (i2 = 0; i2 < 4 + level; i2++) {
+      var base = freePos(480, G.len - 560, 20);
+      if (!base) continue;
+      var ang = rng() * TAU;
+      for (var ci = 0; ci < 5; ci++) {
+        var px = clamp(base.x + Math.cos(ang) * ci * 34, leftWall(base.y) + 30, rightWall(base.y) - 30);
+        G.pickups.push({ type: 'crystal', x: px, y: base.y + Math.sin(ang) * ci * 34, t: rng() * 10 });
       }
     }
-    let fire = mouse.fire;
-    const cx = hero2.box.center.x - cam.pos.x;
-    const cy = hero2.box.center.y - cam.pos.y;
-    if (aimStick.id >= 0) {
-      const v = stickVec(aimStick);
-      if (v.len > 0.3) {
-        lastAim.x = v.x / v.len;
-        lastAim.y = v.y / v.len;
-        fire = true;
-      }
-    }
-    if (direct.id >= 0) {
-      const p = toGame(direct.x, direct.y);
-      scene.pointer(p.x, p.y);
-      const dx = p.x - cx, dy = p.y - cy;
-      const d = Math.sqrt(dx * dx + dy * dy);
-      if (d > 1) {
-        lastAim.x = dx / d;
-        lastAim.y = dy / d;
-      }
-      fire = true;
-    } else if (Mode.touch && !mouse.active) {
-      scene.pointer(cx + lastAim.x * 64, cy + lastAim.y * 64);
-    }
-    hero2.fire = fire;
+    for (i2 = 0; i2 < 2; i2++) { var m = freePos(900, G.len - 700, 30); if (m) G.pickups.push({ type: 'medkit', x: m.x, y: m.y, t: 0 }); }
+    for (i2 = 0; i2 < 2; i2++) { var bc = freePos(800, G.len - 700, 30); if (bc) G.pickups.push({ type: 'bombs', x: bc.x, y: bc.y, t: 0 }); }
+
+    P.x = 320; P.y = 210; P.vx = 0; P.vy = 0; P.invuln = 1.2; P.aim = Math.PI / 2;
+    G.camY = 0; G.autoY = 0; G.time = 0; G.shake = 0;
   }
-  function update() {
-    requestAnimationFrame(update);
-    const now = performance.now();
-    const delta = now - time;
-    time = now;
-    if (!loaded || document.hidden) {
-      return;
+  function pathExists() {
+    var cell = 40, cols = Math.ceil(W / cell), rows = Math.ceil(G.len / cell);
+    var blocked = new Uint8Array(cols * rows);
+    for (var ry = 0; ry < rows; ry++) for (var rx = 0; rx < cols; rx++) {
+      var x = rx * cell + 20, y = ry * cell + 20;
+      if (x < leftWall(y) + 24 || x > rightWall(y) - 24) { blocked[ry * cols + rx] = 1; continue; }
+      for (var i = 0; i < G.rocks.length; i++) {
+        if (dist2(x, y, G.rocks[i].x, G.rocks[i].y) < Math.pow(G.rocks[i].r + 22, 2)) { blocked[ry * cols + rx] = 1; break; }
+      }
     }
-    if (!running) {
-      intro.update(delta);
-      intro.render(ctx);
+    var seen = new Uint8Array(cols * rows), stack = [];
+    for (var sx = 0; sx < cols; sx++) if (!blocked[sx]) { seen[sx] = 1; stack.push(sx); }
+    while (stack.length) {
+      var cur = stack.pop(), cx = cur % cols, cy = Math.floor(cur / cols);
+      if (cy >= rows - 2) return true;
+      var nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (var k = 0; k < 4; k++) {
+        var nx = cx + nb[k][0], ny = cy + nb[k][1];
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+        var idx = ny * cols + nx;
+        if (!seen[idx] && !blocked[idx]) { seen[idx] = 1; stack.push(idx); }
+      }
+    }
+    return false;
+  }
+
+  /* ---------- flow ---------- */
+  function announce(msg) { $('live').textContent = msg; }
+  function banner(text) {
+    var b = $('banner'); b.textContent = text; b.classList.add('show');
+    clearTimeout(G.bannerT);
+    G.bannerT = setTimeout(function () { b.classList.remove('show'); }, 1600);
+  }
+  function saveProgress() {
+    store.set('progress', { mode: G.mode, level: G.level, loop: G.loop, score: G.score,
+                            lives: G.lives, hearts: G.hearts, bombs: G.bombs });
+  }
+  function startRun(mode) {
+    G.mode = mode; store.set('mode', mode);
+    var c = modeCfg();
+    G.level = 1; G.loop = 0; G.score = 0; G.kills = 0; G.crystals = 0;
+    G.lives = c.lives; G.hearts = c.hearts; G.bombs = c.bombs;
+    startLevel();
+  }
+  function startLevel() {
+    genLevel(G.level, G.loop);
+    G.frozen = false;
+    $('start').classList.add('hidden');
+    $('play').classList.remove('hidden');
+    $('overlay').classList.add('hidden');
+    G.screen = 'playing';
+    resize();
+    banner('Shaft ' + G.level + ' — ' + SHAFT_NAMES[G.level - 1]);
+    announce('Shaft ' + G.level + ', ' + SHAFT_NAMES[G.level - 1] + '. Fall back to the lift.');
+    saveProgress();
+    updateHud();
+  }
+  function showPanel(kind, eyebrow, title, text, primary, secondary, tertiary) {
+    G.screen = 'panel'; G.panelKind = kind;
+    $('ov-title').textContent = eyebrow;
+    $('ov-name').textContent = title;
+    $('ov-text').textContent = text;
+    var p = $('ov-primary'), s = $('ov-secondary'), t = $('ov-tertiary');
+    p.textContent = primary || ''; p.classList.toggle('hidden', !primary);
+    s.textContent = secondary || ''; s.classList.toggle('hidden', !secondary);
+    t.textContent = tertiary || ''; t.classList.toggle('hidden', !tertiary);
+    $('overlay').classList.remove('hidden');
+    if (primary) p.focus();
+  }
+  function toMenu() {
+    G.screen = 'start';
+    $('overlay').classList.add('hidden');
+    $('play').classList.add('hidden');
+    $('start').classList.remove('hidden');
+    refreshStart();
+  }
+  function pauseGame() {
+    if (G.screen !== 'playing') return;
+    showPanel('pause', 'Paused', 'Fall Back Hero',
+      'Shaft ' + G.level + ' of 5 · Score ' + G.score + ' · ' + G.lives + ' heroes left. The collapse front is waiting… politely, for once.',
+      'Resume', 'Restart shaft', 'Main menu');
+  }
+  function addScore(n, x, y) {
+    var v = Math.round(n * modeCfg().mul);
+    G.score += v;
+    if (x !== undefined) G.floaters.push({ x: x, y: y, text: '+' + v, t: 0 });
+  }
+  function levelClear() {
+    var bonus = 250 + G.hearts * 25 + G.bombs * 10;
+    addScore(bonus, P.x, P.y - 40);
+    sfx.clear();
+    if (G.level >= 5) {
+      var best = Math.max(store.get('best-' + G.mode, 0), G.score);
+      store.set('best-' + G.mode, best);
+      store.del('progress');
+      showPanel('victory', 'You made it out', 'The Last Lift rises!',
+        'Wick rides the lift into daylight with ' + G.score + ' points, ' + G.kills + ' critters blasted and ' + G.crystals + ' crystals in the pack. Best on ' + modeCfg().label + ': ' + best + '. The mine below is still collapsing — fancy another fall, faster?',
+        'Fall again (faster)', 'New run', 'Main menu');
+      announce('Victory. Score ' + G.score + '.');
     } else {
-      applyInput();
-      scene.update(delta < 34 ? delta : 34);
-      scene.render(ctx);
-      if (scene.hud.satus !== lastStatus) {
-        lastStatus = scene.hud.satus;
-        if (lastStatus === 3 /* win */ || lastStatus === 2 /* lose */) {
-          statusTime = now;
+      G.level++;
+      saveProgress();
+      showPanel('clear', 'Shaft cleared', 'Down to shaft ' + G.level,
+        'Bonus +' + Math.round(bonus * modeCfg().mul) + ' for hearts and bombs to spare. Next: ' + SHAFT_NAMES[G.level - 1] + ' — longer, darker, and the front falls faster. Score ' + G.score + '.',
+        'Keep falling', '', 'Main menu');
+      announce('Shaft cleared. Score ' + G.score + '.');
+    }
+  }
+  function gameOver(cause) {
+    var best = Math.max(store.get('best-' + G.mode, 0), G.score);
+    store.set('best-' + G.mode, best);
+    store.del('progress');
+    sfx.over();
+    showPanel('over', cause, 'The mine keeps Wick',
+      'You reached shaft ' + G.level + ' (' + SHAFT_NAMES[G.level - 1] + ') with ' + G.score + ' points, ' + G.kills + ' critters blasted and ' + G.crystals + ' crystals gathered. Best on ' + modeCfg().label + ': ' + best + '.',
+      'Try again', '', 'Main menu');
+    announce('Game over. Score ' + G.score + '.');
+  }
+  function loseLife(cause) {
+    G.lives--;
+    updateHud();
+    if (G.lives <= 0) { gameOver(cause); return; }
+    G.hearts = modeCfg().hearts;
+    P.x = clamp(P.x, leftWall(G.camY + viewH * 0.45) + 40, rightWall(G.camY + viewH * 0.45) - 40);
+    P.y = G.camY + viewH * 0.45;
+    P.vx = 0; P.vy = 0; P.invuln = 2.5;
+    banner(G.lives + (G.lives === 1 ? ' hero' : ' heroes') + ' left — fall back!');
+    announce(cause + ' ' + G.lives + ' heroes left.');
+    saveProgress();
+  }
+  function hurtPlayer(cause) {
+    if (P.invuln > 0 || G.screen !== 'playing') return;
+    G.hearts--;
+    P.invuln = 0.9;
+    G.shake = reduced ? 0 : Math.max(G.shake, 6);
+    burst(P.x, P.y, '#ff7a66', 12, 160);
+    sfx.hurt();
+    updateHud();
+    if (G.hearts <= 0) loseLife(cause || 'Wick went dark.');
+  }
+
+  /* ---------- combat helpers ---------- */
+  function burst(x, y, color, n, speed) {
+    if (reduced) n = Math.ceil(n / 3);
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * TAU, s = (0.3 + Math.random() * 0.7) * (speed || 140);
+      G.particles.push({ x: x, y: y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+                         t: 0, life: 0.35 + Math.random() * 0.4, color: color, r: 2 + Math.random() * 3 });
+    }
+  }
+  function explode(x, y, radius, dmg, hurtsPlayer) {
+    G.rings.push({ x: x, y: y, r: 8, max: radius, t: 0 });
+    burst(x, y, '#ffd166', 26, 300);
+    burst(x, y, '#ff7a66', 18, 210);
+    G.shake = reduced ? 0 : Math.max(G.shake, 9);
+    sfx.boom();
+    for (var i = G.enemies.length - 1; i >= 0; i--) {
+      var e = G.enemies[i];
+      var d = Math.sqrt(dist2(x, y, e.x, e.y));
+      if (d < radius + e.r) {
+        if (e.type === 'mine' && d > 4) { e.cd = Math.min(e.cd, 0.09); e.state = 'armed'; }
+        else damageEnemy(e, dmg * (1 - 0.5 * d / (radius + e.r)), Math.atan2(e.y - y, e.x - x));
+      }
+    }
+    G.orbs = G.orbs.filter(function (o) { return dist2(x, y, o.x, o.y) > radius * radius; });
+    if (hurtsPlayer && dist2(x, y, P.x, P.y) < Math.pow(radius * 0.72, 2)) hurtPlayer('Caught in the blast.');
+  }
+  function damageEnemy(e, dmg, ang) {
+    e.hp -= dmg; e.flash = 0.12;
+    if (e.type === 'shardling' || e.type === 'burrower') {
+      e.vx += Math.cos(ang) * 130; e.vy += Math.sin(ang) * 130;
+    }
+    if (e.hp <= 0 && !e.dead) {
+      e.dead = true;
+      G.kills++;
+      var pts = { shardling: 10, spitter: 30, burrower: 25, nest: 50, mine: 5 }[e.type];
+      addScore(pts, e.x, e.y - 18);
+      var col = { shardling: '#a06ee8', spitter: '#e5484d', burrower: '#ffb020', nest: '#7a4fc9', mine: '#ffd166' }[e.type];
+      burst(e.x, e.y, col, e.type === 'nest' ? 34 : 16, 200);
+      if (e.type === 'mine') explode(e.x, e.y, 82, 12, true);
+      else sfx.kill();
+      if (e.type === 'nest') banner('Mound destroyed!');
+    } else sfx.hit();
+  }
+  function throwBomb(tx, ty) {
+    if (G.bombs <= 0 || G.screen !== 'playing') {
+      if (G.bombs <= 0) { banner('No bombs — find a crate ●'); tone(220, 0.12, 'square', 0.08); }
+      return;
+    }
+    var dx = tx - P.x, dy = ty - P.y, d = Math.sqrt(dx * dx + dy * dy);
+    var maxR = 430;
+    if (d > maxR) { tx = P.x + dx / d * maxR; ty = P.y + dy / d * maxR; }
+    G.bombs--;
+    G.bombsFlying.push({ x: P.x, y: P.y, sx: P.x, sy: P.y, tx: tx, ty: ty, t: 0, dur: 0.55 });
+    tone(500, 0.18, 'sine', 0.1, 900);
+    updateHud();
+  }
+
+  /* ---------- update ---------- */
+  function collideRocks(o, r) {
+    for (var i = 0; i < G.rocks.length; i++) {
+      var rock = G.rocks[i];
+      var d2 = dist2(o.x, o.y, rock.x, rock.y), min = rock.r + r;
+      if (d2 < min * min && d2 > 0.01) {
+        var d = Math.sqrt(d2);
+        o.x = rock.x + (o.x - rock.x) / d * min;
+        o.y = rock.y + (o.y - rock.y) / d * min;
+      }
+    }
+    o.x = clamp(o.x, leftWall(o.y) + r, rightWall(o.y) - r);
+  }
+  function aimPoint() {
+    // returns world aim target from mouse / aim stick / IJKL / facing
+    if (input.stickAim) return { x: P.x + input.stickAim.x * 300, y: P.y + input.stickAim.y * 300, firing: true };
+    var kx = (input.keys['KeyL'] ? 1 : 0) - (input.keys['KeyJ'] ? 1 : 0);
+    var ky = (input.keys['KeyK'] ? 1 : 0) - (input.keys['KeyI'] ? 1 : 0);
+    if (kx || ky) return { x: P.x + kx * 300, y: P.y + ky * 300, firing: true };
+    if (input.mouseSeen) return { x: input.mouseX, y: input.mouseY + G.camY, firing: input.mouseDown };
+    return { x: P.x + Math.cos(P.aim) * 300, y: P.y + Math.sin(P.aim) * 300, firing: false };
+  }
+  function update(dt) {
+    G.time += dt;
+    var cfg = modeCfg();
+
+    /* movement */
+    var mx = 0, my = 0;
+    if (input.stickMove) { mx = input.stickMove.x; my = input.stickMove.y; }
+    else {
+      mx = ((input.keys['KeyD'] || input.keys['ArrowRight']) ? 1 : 0) - ((input.keys['KeyA'] || input.keys['ArrowLeft']) ? 1 : 0);
+      my = ((input.keys['KeyS'] || input.keys['ArrowDown']) ? 1 : 0) - ((input.keys['KeyW'] || input.keys['ArrowUp']) ? 1 : 0);
+      var ml = Math.sqrt(mx * mx + my * my);
+      if (ml > 1) { mx /= ml; my /= ml; }
+    }
+    var speed = 222;
+    P.vx += (mx * speed - P.vx) * Math.min(1, dt * 12);
+    P.vy += (my * speed - P.vy) * Math.min(1, dt * 12);
+    P.x += P.vx * dt; P.y += P.vy * dt;
+    P.moving = Math.abs(P.vx) + Math.abs(P.vy) > 24;
+    if (P.moving) P.moveAng = Math.atan2(P.vy, P.vx);
+    P.y = Math.max(P.y, 60);
+    collideRocks(P, P.r);
+    if (P.invuln > 0) P.invuln -= dt;
+    if (P.fireCd > 0) P.fireCd -= dt;
+
+    /* aim + fire */
+    var aim = aimPoint();
+    P.aim = Math.atan2(aim.y - P.y, aim.x - P.x);
+    if (aim.firing && P.fireCd <= 0) {
+      P.fireCd = 0.135;
+      var spread = (Math.random() - 0.5) * 0.055;
+      var a = P.aim + spread;
+      G.bullets.push({ x: P.x + Math.cos(P.aim) * 22, y: P.y + Math.sin(P.aim) * 22,
+                       vx: Math.cos(a) * 640, vy: Math.sin(a) * 640, t: 0 });
+      burst(P.x + Math.cos(P.aim) * 26, P.y + Math.sin(P.aim) * 26, '#ffd166', 2, 90);
+      sfx.shoot();
+    }
+
+    /* camera + collapse front */
+    G.autoY += scrollSpeed() * dt;
+    var target = Math.max(G.autoY, P.y - viewH * 0.60);
+    target = Math.min(target, Math.max(0, G.len - viewH + 160));
+    if (target > G.camY) G.camY += (target - G.camY) * Math.min(1, dt * 3.2);
+    if (P.y < G.camY + FRONT) {
+      burst(P.x, G.camY + FRONT, '#ffd166', 30, 260);
+      sfx.boom();
+      loseLife('The collapse front caught Wick.');
+      if (G.screen !== 'playing') return;
+    }
+    var danger = P.y - G.camY < 175;
+    $('warn').classList.toggle('hidden', !danger);
+    if (danger) { G.warnT -= dt; if (G.warnT <= 0) { G.warnT = 0.55; sfx.warn(); } }
+    if (Math.random() < dt * 14 && !reduced) {
+      G.particles.push({ x: leftWall(G.camY) + Math.random() * (rightWall(G.camY) - leftWall(G.camY)),
+                         y: G.camY + FRONT + Math.random() * 10, vx: (Math.random() - 0.5) * 30,
+                         vy: 40 + Math.random() * 60, t: 0, life: 0.7, color: '#cbb98f', r: 2 + Math.random() * 3 });
+    }
+
+    /* lift */
+    if (P.y > G.len - 185 && Math.abs(P.x - 320) < 110) { levelClear(); return; }
+
+    updateEnemies(dt, cfg);
+    updateProjectiles(dt);
+
+    /* pickups */
+    for (var i = G.pickups.length - 1; i >= 0; i--) {
+      var pk = G.pickups[i];
+      pk.t += dt;
+      if (pk.y < G.camY - 70) { G.pickups.splice(i, 1); continue; }
+      if (dist2(pk.x, pk.y, P.x, P.y) < 34 * 34) {
+        if (pk.type === 'crystal') { G.crystals++; addScore(15, pk.x, pk.y - 14); sfx.crystal(); }
+        else if (pk.type === 'medkit') {
+          if (G.hearts < cfg.hearts) { G.hearts = Math.min(cfg.hearts, G.hearts + 2); banner('Patched up ♥♥'); }
+          else addScore(40, pk.x, pk.y - 14);
+          sfx.pickup(); announce('Medkit. Hearts ' + G.hearts + '.');
+        } else if (pk.type === 'bombs') {
+          G.bombs += 2; banner('Bombs +2 ●'); sfx.pickup(); announce('Bomb crate. ' + G.bombs + ' bombs.');
+        }
+        burst(pk.x, pk.y, pk.type === 'crystal' ? '#39c2d7' : '#ffd166', 10, 130);
+        G.pickups.splice(i, 1);
+        updateHud();
+      }
+    }
+
+    /* fx */
+    G.particles = G.particles.filter(function (p) {
+      p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      p.vx *= (1 - dt * 2.4); p.vy *= (1 - dt * 2.4);
+      return p.t < p.life;
+    });
+    G.floaters = G.floaters.filter(function (f) { f.t += dt; f.y -= 42 * dt; return f.t < 0.95; });
+    G.rings = G.rings.filter(function (r) { r.t += dt; r.r += (r.max - r.r) * dt * 9; return r.t < 0.42; });
+    if (G.shake > 0) G.shake = Math.max(0, G.shake - dt * 26);
+    $('progress-fill').style.width = clamp(P.y / (G.len - 185) * 100, 0, 100) + '%';
+  }
+
+  function updateEnemies(dt, cfg) {
+    var i, e;
+    for (i = G.enemies.length - 1; i >= 0; i--) {
+      e = G.enemies[i];
+      e.t += dt;
+      if (e.flash > 0) e.flash -= dt;
+      if (e.dead) { G.enemies.splice(i, 1); continue; }
+      if (e.y < G.camY - 90) { G.enemies.splice(i, 1); continue; }   // crushed / left behind
+      var dx = P.x - e.x, dy = P.y - e.y;
+      var d = Math.sqrt(dx * dx + dy * dy) || 1;
+      var active = e.y > G.camY - 40 && e.y < G.camY + viewH + 160;
+
+      if (e.type === 'shardling') {
+        var sp = (104 + G.level * 5) * cfg.enemy;
+        e.vx += (dx / d * sp - e.vx) * Math.min(1, dt * 3.4);
+        e.vy += (dy / d * sp - e.vy) * Math.min(1, dt * 3.4);
+        // separation
+        for (var j = 0; j < G.enemies.length; j++) {
+          var o = G.enemies[j];
+          if (o === e || o.type !== 'shardling') continue;
+          var sd = dist2(e.x, e.y, o.x, o.y);
+          if (sd < 34 * 34 && sd > 0.1) {
+            var sdd = Math.sqrt(sd);
+            e.vx += (e.x - o.x) / sdd * 90 * dt; e.vy += (e.y - o.y) / sdd * 90 * dt;
+          }
+        }
+        e.x += e.vx * dt; e.y += e.vy * dt;
+        collideRocks(e, e.r - 3);
+        if (d < e.r + P.r - 2) { damageEnemy(e, 99, Math.atan2(dy, dx)); hurtPlayer('Shardlings swarmed Wick.'); }
+      } else if (e.type === 'spitter') {
+        e.cd -= dt;
+        if (active && d < 440 && e.cd <= 0) {
+          e.cd = 2.25 / cfg.enemy;
+          var lead = clamp(d / 195, 0, 1.1) * 0.55;
+          var tx = P.x + P.vx * lead, ty = P.y + P.vy * lead;
+          var ta = Math.atan2(ty - e.y, tx - e.x);
+          G.orbs.push({ x: e.x + Math.cos(ta) * 24, y: e.y + Math.sin(ta) * 24,
+                        vx: Math.cos(ta) * 195, vy: Math.sin(ta) * 195, t: 0 });
+          sfx.spit();
+        }
+      } else if (e.type === 'burrower') {
+        if (e.state === 'hidden') {
+          if (active && d < 270) { e.state = 'telegraph'; e.cd = 0.72; }
+        } else if (e.state === 'telegraph') {
+          e.cd -= dt;
+          if (e.cd <= 0) {
+            e.state = 'chase'; e.cd = 1.6;
+            burst(e.x, e.y, '#cbb98f', 16, 190);
+            tone(160, 0.16, 'sawtooth', 0.1, 320);
+          }
+        } else {
+          e.cd -= dt;
+          var bsp = e.cd > 1.25 ? 235 * cfg.enemy : 92 * cfg.enemy;   // lunge, then crawl
+          e.vx += (dx / d * bsp - e.vx) * Math.min(1, dt * 4.5);
+          e.vy += (dy / d * bsp - e.vy) * Math.min(1, dt * 4.5);
+          e.x += e.vx * dt; e.y += e.vy * dt;
+          collideRocks(e, e.r - 3);
+          if (e.cd <= 0) e.cd = 2.4;
+          if (d < e.r + P.r - 2) {
+            hurtPlayer('A burrower mauled Wick.');
+            e.vx = -dx / d * 200; e.vy = -dy / d * 200; e.cd = 1.2;
+          }
+        }
+      } else if (e.type === 'nest') {
+        e.cd -= dt;
+        var alive = 0;
+        for (var q = 0; q < G.enemies.length; q++) if (G.enemies[q].type === 'shardling') alive++;
+        if (active && d < 540 && e.cd <= 0 && e.spawns < 8 && alive < 15) {
+          e.cd = 3.1 / cfg.enemy;
+          e.spawns++;
+          var a = Math.random() * TAU;
+          G.enemies.push({ type: 'shardling', x: e.x + Math.cos(a) * 34, y: e.y + Math.sin(a) * 34,
+                           vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, hp: 2, maxhp: 2, r: 15,
+                           t: 0, state: 'idle', cd: 1, spawns: 0, flash: 0, seed: Math.random() * 10 });
+          burst(e.x, e.y, '#a06ee8', 8, 120);
+        }
+      } else if (e.type === 'mine') {
+        if (e.state === 'armed') {
+          e.cd -= dt;
+          if (e.cd <= 0 && !e.dead) damageEnemy(e, 99, 0);
+        } else if (d < 40) { e.state = 'armed'; e.cd = 0.16; tone(1500, 0.06, 'square', 0.07); }
+        else {
+          for (var m = 0; m < G.enemies.length; m++) {
+            var me = G.enemies[m];
+            if (me !== e && me.type !== 'mine' && me.state !== 'hidden' &&
+                dist2(e.x, e.y, me.x, me.y) < 36 * 36) { e.state = 'armed'; e.cd = 0.16; break; }
+          }
         }
       }
     }
-    draw();
+  }
+
+  function updateProjectiles(dt) {
+    var i, j;
+    for (i = G.bullets.length - 1; i >= 0; i--) {
+      var b = G.bullets[i];
+      b.t += dt; b.x += b.vx * dt; b.y += b.vy * dt;
+      var gone = b.t > 0.95 || b.x < leftWall(b.y) || b.x > rightWall(b.y) || b.y < G.camY - 30;
+      if (!gone) for (j = 0; j < G.rocks.length; j++) {
+        if (dist2(b.x, b.y, G.rocks[j].x, G.rocks[j].y) < Math.pow(G.rocks[j].r, 2)) { gone = true; break; }
+      }
+      if (!gone) for (j = 0; j < G.enemies.length; j++) {
+        var e = G.enemies[j];
+        if (e.dead || e.state === 'hidden') continue;
+        if (dist2(b.x, b.y, e.x, e.y) < Math.pow(e.r + 4, 2)) {
+          damageEnemy(e, 1, Math.atan2(b.vy, b.vx));
+          gone = true; break;
+        }
+      }
+      if (gone) G.bullets.splice(i, 1);
+    }
+    for (i = G.orbs.length - 1; i >= 0; i--) {
+      var o = G.orbs[i];
+      o.t += dt; o.x += o.vx * dt; o.y += o.vy * dt;
+      var ogone = o.t > 4 || o.x < leftWall(o.y) || o.x > rightWall(o.y) || o.y < G.camY - 30;
+      if (!ogone) for (j = 0; j < G.rocks.length; j++) {
+        if (dist2(o.x, o.y, G.rocks[j].x, G.rocks[j].y) < Math.pow(G.rocks[j].r, 2)) { ogone = true; break; }
+      }
+      if (!ogone && dist2(o.x, o.y, P.x, P.y) < Math.pow(P.r + 8, 2)) {
+        hurtPlayer('Spitter orbs melted Wick.');
+        ogone = true;
+      }
+      if (ogone) { burst(o.x, o.y, '#ff5fa2', 6, 110); G.orbs.splice(i, 1); }
+    }
+    for (i = G.bombsFlying.length - 1; i >= 0; i--) {
+      var fb = G.bombsFlying[i];
+      fb.t += dt;
+      var f = clamp(fb.t / fb.dur, 0, 1);
+      fb.x = fb.sx + (fb.tx - fb.sx) * f;
+      fb.y = fb.sy + (fb.ty - fb.sy) * f;
+      if (f >= 1) {
+        G.bombsFlying.splice(i, 1);
+        explode(fb.tx, fb.ty, 118, 30, false);
+      }
+    }
+  }
+
+  /* ---------- drawing ---------- */
+  var tile = null;
+  function makeTile(p) {
+    tile = document.createElement('canvas');
+    tile.width = tile.height = 160;
+    var c = tile.getContext('2d');
+    c.fillStyle = p.floor; c.fillRect(0, 0, 160, 160);
+    c.fillStyle = p.floor2;
+    c.fillRect(0, 0, 80, 80); c.fillRect(80, 80, 80, 80);
+    var rng = mulberry32(42);
+    c.fillStyle = p.speckle;
+    for (var i = 0; i < 90; i++) c.fillRect(rng() * 158, rng() * 158, 2.4, 2.4);
+    c.strokeStyle = p.crack; c.lineWidth = 1.6;
+    for (var k = 0; k < 4; k++) {
+      c.beginPath();
+      var x = rng() * 160, y = rng() * 160;
+      c.moveTo(x, y);
+      for (var s = 0; s < 4; s++) { x += (rng() - 0.5) * 44; y += (rng() - 0.5) * 44; c.lineTo(x, y); }
+      c.stroke();
+    }
+  }
+  function circle(x, y, r, fill, stroke, lw) {
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 2; ctx.stroke(); }
   }
   function draw() {
-    if (!loaded) {
-      return;
+    var p = pal();
+    if (!tile || tile._theme !== document.documentElement.getAttribute('data-theme')) {
+      makeTile(p); tile._theme = document.documentElement.getAttribute('data-theme');
     }
-    sctx.imageSmoothingEnabled = false;
-    sctx.fillStyle = "#c96";
-    sctx.fillRect(0, 0, screen.width, screen.height);
-    sctx.drawImage(buffer, 0, 0, GW, GH, 0, 0, screen.width, screen.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = p.outside;
+    ctx.fillRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+    var shx = G.shake ? (Math.random() - 0.5) * G.shake : 0;
+    var shy = G.shake ? (Math.random() - 0.5) * G.shake : 0;
+    ctx.translate(offX + shx * scale, offY + shy * scale);
+    ctx.scale(scale, scale);
+    var camY = G.camY, top = camY - 10, bot = camY + viewH + 10;
+
+    /* floor */
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, W, viewH); ctx.clip();
+    var pat = ctx.createPattern(tile, 'repeat');
+    ctx.save();
+    ctx.translate(0, -(camY % 160));
+    ctx.fillStyle = pat;
+    ctx.fillRect(0, 0, W, viewH + 160);
+    ctx.restore();
+
+    /* walls */
+    [true, false].forEach(function (isLeft) {
+      ctx.beginPath();
+      var y;
+      if (isLeft) {
+        ctx.moveTo(0, 0);
+        for (y = 0; y <= viewH; y += 40) ctx.lineTo(leftWall(camY + y), y);
+        ctx.lineTo(0, viewH);
+      } else {
+        ctx.moveTo(W, 0);
+        for (y = 0; y <= viewH; y += 40) ctx.lineTo(rightWall(camY + y), y);
+        ctx.lineTo(W, viewH);
+      }
+      ctx.closePath();
+      ctx.fillStyle = p.wall; ctx.fill();
+      ctx.strokeStyle = p.wallEdge; ctx.lineWidth = 4; ctx.stroke();
+      // facets
+      ctx.strokeStyle = p.wallDark; ctx.lineWidth = 2;
+      var rng = mulberry32(isLeft ? 7 : 13);
+      for (var i = 0; i < 26; i++) {
+        var fy = ((rng() * 900 + Math.floor(camY / 900) * 0) % 900);
+        var wy = camY + fy;
+        var edge = isLeft ? leftWall(wy) : rightWall(wy);
+        var fx = isLeft ? edge - 12 - rng() * 40 : edge + 12 + rng() * 40;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy - (camY % 900) + (fy < (camY % 900) ? 900 : 0));
+        ctx.lineTo(fx + (rng() - 0.5) * 30, fy - (camY % 900) + (fy < (camY % 900) ? 900 : 0) + 26);
+        ctx.stroke();
+      }
+    });
+
+    /* lift */
+    var liftY = G.len - 150 - camY;
+    if (liftY > -160 && liftY < viewH + 80) {
+      var glow = ctx.createRadialGradient(320, liftY + 30, 10, 320, liftY + 30, 190);
+      glow.addColorStop(0, 'rgba(255,209,102,.5)'); glow.addColorStop(1, 'rgba(255,209,102,0)');
+      ctx.fillStyle = glow; ctx.fillRect(110, liftY - 160, 420, 380);
+      ctx.fillStyle = '#241a3d';
+      ctx.fillRect(212, liftY - 66, 14, 130); ctx.fillRect(414, liftY - 66, 14, 130);
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(206, liftY + 52, 228, 16);
+      for (var si = 0; si < 6; si++) {
+        ctx.fillStyle = si % 2 ? '#241a3d' : '#ffd166';
+        ctx.beginPath();
+        ctx.moveTo(212 + si * 38, liftY + 68); ctx.lineTo(231 + si * 38, liftY + 52);
+        ctx.lineTo(250 + si * 38, liftY + 52); ctx.lineTo(231 + si * 38, liftY + 68);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#fff';
+      ctx.font = '900 26px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('▼ LIFT ▼', 320, liftY - 78);
+      ctx.beginPath();
+      ctx.moveTo(320, liftY + 34); ctx.lineTo(300, liftY + 8); ctx.lineTo(340, liftY + 8);
+      ctx.closePath(); ctx.fillStyle = '#ffd166'; ctx.fill();
+    }
+
+    /* rocks */
+    G.rocks.forEach(function (r) {
+      var y = r.y - camY;
+      if (y < -90 || y > viewH + 90) return;
+      ctx.beginPath();
+      for (var i = 0; i < 9; i++) {
+        var a = i / 9 * TAU;
+        var rr = r.r * (0.82 + 0.18 * Math.sin(r.seed * 7 + i * 2.3));
+        var x = r.x + Math.cos(a) * rr, yy = y + Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      }
+      ctx.closePath();
+      ctx.fillStyle = p.wall; ctx.fill();
+      ctx.strokeStyle = p.wallEdge; ctx.lineWidth = 3; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(r.x - r.r * 0.4, y - r.r * 0.2);
+      ctx.lineTo(r.x, y + r.r * 0.15); ctx.lineTo(r.x + r.r * 0.42, y - r.r * 0.3);
+      ctx.strokeStyle = p.wallDark; ctx.lineWidth = 2.4; ctx.stroke();
+    });
+
+    /* pickups */
+    G.pickups.forEach(function (pk) {
+      var y = pk.y - camY;
+      if (y < -50 || y > viewH + 50) return;
+      var bob = reduced ? 0 : Math.sin(pk.t * 3.4) * 3;
+      if (pk.type === 'crystal') {
+        ctx.save(); ctx.translate(pk.x, y + bob);
+        ctx.beginPath();
+        ctx.moveTo(0, -15); ctx.lineTo(10, 0); ctx.lineTo(0, 15); ctx.lineTo(-10, 0); ctx.closePath();
+        ctx.fillStyle = '#39c2d7'; ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.2; ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, -7); ctx.lineTo(5, 0); ctx.lineTo(0, 7); ctx.lineTo(-5, 0); ctx.closePath();
+        ctx.fillStyle = '#d8f6fb'; ctx.fill();
+        ctx.restore();
+      } else if (pk.type === 'medkit') {
+        ctx.save(); ctx.translate(pk.x, y + bob);
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.roundRect(-16, -16, 32, 32, 8); ctx.fill();
+        ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 2.6; ctx.stroke();
+        ctx.fillStyle = '#e5484d';
+        ctx.fillRect(-4, -11, 8, 22); ctx.fillRect(-11, -4, 22, 8);
+        ctx.restore();
+      } else {
+        ctx.save(); ctx.translate(pk.x, y + bob);
+        ctx.fillStyle = '#8a5a33';
+        ctx.beginPath(); ctx.roundRect(-17, -14, 34, 28, 5); ctx.fill();
+        ctx.strokeStyle = '#5d3c20'; ctx.lineWidth = 2.6; ctx.stroke();
+        circle(0, 2, 9, '#241a3d');
+        ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.moveTo(3, -6); ctx.quadraticCurveTo(10, -14, 14, -11); ctx.stroke();
+        circle(15, -11, 3, '#ffd166');
+        ctx.restore();
+      }
+    });
+
+    G.enemies.forEach(function (e) { drawEnemy(e, camY); });
+
+    /* orbs + bullets */
+    G.orbs.forEach(function (o) {
+      var y = o.y - camY;
+      circle(o.x, y, 10, 'rgba(255,95,162,.35)');
+      circle(o.x, y, 7, '#ff5fa2', '#fff', 2);
+      circle(o.x, y, 2.6, '#fff');
+    });
+    ctx.lineCap = 'round';
+    G.bullets.forEach(function (b) {
+      var y = b.y - camY;
+      ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 4.4;
+      ctx.beginPath();
+      ctx.moveTo(b.x - b.vx * 0.016, y - b.vy * 0.016);
+      ctx.lineTo(b.x, y); ctx.stroke();
+      circle(b.x, y, 2.6, '#fff');
+    });
+    G.bombsFlying.forEach(function (fb) {
+      var f = clamp(fb.t / fb.dur, 0, 1);
+      var lift = Math.sin(f * Math.PI) * 46;
+      ctx.strokeStyle = 'rgba(255,209,102,.8)'; ctx.lineWidth = 2.4;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath(); ctx.arc(fb.tx, fb.ty - camY, 30, 0, TAU); ctx.stroke();
+      ctx.setLineDash([]);
+      circle(fb.x, fb.y - camY + 8, 8 - f * 2, 'rgba(0,0,0,.3)');
+      circle(fb.x, fb.y - camY - lift, 11, '#241a3d', '#ffd166', 2.4);
+      circle(fb.x + 8, fb.y - camY - lift - 10, 3.4, '#ffd166');
+    });
+
+    drawPlayer(camY);
+
+    /* particles, rings, floaters */
+    G.particles.forEach(function (pt) {
+      ctx.globalAlpha = clamp(1 - pt.t / pt.life, 0, 1);
+      circle(pt.x, pt.y - camY, pt.r, pt.color);
+    });
+    ctx.globalAlpha = 1;
+    G.rings.forEach(function (r) {
+      ctx.globalAlpha = clamp(1 - r.t / 0.42, 0, 1) * 0.85;
+      ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.arc(r.x, r.y - camY, r.r, 0, TAU); ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+    ctx.font = '800 17px system-ui, sans-serif'; ctx.textAlign = 'center';
+    G.floaters.forEach(function (f) {
+      ctx.globalAlpha = clamp(1 - f.t / 0.95, 0, 1);
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = 'rgba(36,26,61,.8)'; ctx.lineWidth = 3.4;
+      ctx.strokeText(f.text, f.x, f.y - camY);
+      ctx.fillText(f.text, f.x, f.y - camY);
+    });
+    ctx.globalAlpha = 1;
+
+    /* lantern darkness */
+    var px = P.x, py = P.y - camY;
+    var grad = ctx.createRadialGradient(px, py, 120, px, py, 460);
+    grad.addColorStop(0, 'rgba(10,6,24,0)');
+    grad.addColorStop(1, 'rgba(10,6,24,' + p.dark + ')');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, viewH);
+
+    /* collapse front */
+    drawFront(p, camY);
+
+    /* aim reticle */
+    if (input.mouseSeen && G.screen === 'playing' && !document.body.classList.contains('touch')) {
+      ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(input.mouseX, input.mouseY, 11, 0, TAU); ctx.stroke();
+      circle(input.mouseX, input.mouseY, 2, '#ffd166');
+    }
+    ctx.restore();
   }
-  function refreshSound() {
-    soundBtn.classList.toggle("muted", muted);
-    soundBtn.setAttribute("aria-label", muted ? "Unmute sound" : "Mute sound");
-    soundBtn.title = muted ? "Unmute sound (M)" : "Mute sound (M)";
-    sfx_default.setMuted(muted);
+
+  function drawFront(p, camY) {
+    var rng = mulberry32(99 + Math.floor(camY / 26));
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(W, 0);
+    for (var x = W; x >= 0; x -= 32) {
+      ctx.lineTo(x, FRONT - 8 + rng() * 20);
+    }
+    ctx.closePath();
+    ctx.fillStyle = p.rubble; ctx.fill();
+    ctx.fillStyle = p.rubble2;
+    for (var i = 0; i < 22; i++) {
+      var rx = rng() * W, ry = rng() * (FRONT - 6);
+      ctx.beginPath();
+      ctx.moveTo(rx, ry); ctx.lineTo(rx + 16 + rng() * 22, ry + 4); ctx.lineTo(rx + 8, ry + 13 + rng() * 10);
+      ctx.closePath(); ctx.fill();
+    }
+    // hazard stripes along the lethal edge
+    for (var sx = -20; sx < W + 20; sx += 36) {
+      ctx.fillStyle = ((sx / 36) % 2 === 0) ? '#ffd166' : '#241a3d';
+      ctx.beginPath();
+      ctx.moveTo(sx, FRONT + 8); ctx.lineTo(sx + 18, FRONT - 4);
+      ctx.lineTo(sx + 36, FRONT - 4); ctx.lineTo(sx + 18, FRONT + 8);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = '#fff';
+    var pulse = reduced ? 0 : Math.sin(G.time * 6) * 3;
+    [150, 320, 490].forEach(function (cx) {
+      ctx.beginPath();
+      ctx.moveTo(cx, FRONT + 30 + pulse);
+      ctx.lineTo(cx - 15, FRONT + 12 + pulse);
+      ctx.lineTo(cx + 15, FRONT + 12 + pulse);
+      ctx.closePath(); ctx.fill();
+    });
+  }
+
+  function drawEnemy(e, camY) {
+    var y = e.y - camY;
+    if (y < -80 || y > viewH + 80) return;
+    var flash = e.flash > 0;
+    ctx.save();
+    ctx.translate(e.x, y);
+    if (e.type === 'shardling') {
+      var wob = reduced ? 0 : Math.sin(e.t * 16 + e.seed) * 0.14;
+      ctx.rotate(wob);
+      ctx.strokeStyle = '#7a4fc9'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+      var lp = reduced ? 0 : Math.sin(e.t * 22 + e.seed) * 5;
+      ctx.beginPath();
+      ctx.moveTo(-8, 10); ctx.lineTo(-14, 20 + lp);
+      ctx.moveTo(8, 10); ctx.lineTo(14, 20 - lp);
+      ctx.moveTo(-12, 0); ctx.lineTo(-21, 6 - lp);
+      ctx.moveTo(12, 0); ctx.lineTo(21, 6 + lp);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -19); ctx.lineTo(14, 0); ctx.lineTo(0, 19); ctx.lineTo(-14, 0); ctx.closePath();
+      ctx.fillStyle = flash ? '#fff' : '#a06ee8'; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -10); ctx.lineTo(7, 0); ctx.lineTo(0, 10); ctx.lineTo(-7, 0); ctx.closePath();
+      ctx.fillStyle = flash ? '#a06ee8' : '#e4d4ff'; ctx.fill();
+      circle(0, 0, 3.2, '#241a3d');
+    } else if (e.type === 'spitter') {
+      var ang = Math.atan2(P.y - e.y, P.x - e.x);
+      var tele = e.cd < 0.45 && Math.sqrt(dist2(e.x, e.y, P.x, P.y)) < 440;
+      ctx.save(); ctx.rotate(ang);
+      ctx.fillStyle = '#8f2b31';
+      ctx.beginPath(); ctx.roundRect(8, -7, 26, 14, 6); ctx.fill();
+      if (tele) circle(36, 0, 6 + Math.sin(G.time * 26) * 1.6, '#ff5fa2', '#fff', 2);
+      ctx.restore();
+      circle(0, 0, 20, flash ? '#fff' : '#e5484d', '#ffb3ab', 3);
+      circle(0, 0, 12, 'none', 'rgba(255,255,255,.55)', 2.4);
+      circle(4, -5, 4.4, '#fff');
+      circle(5.4, -5, 2, '#241a3d');
+    } else if (e.type === 'burrower') {
+      if (e.state === 'hidden' || e.state === 'telegraph') {
+        var shake = e.state === 'telegraph' && !reduced ? (Math.random() - 0.5) * 5 : 0;
+        ctx.translate(shake, 0);
+        ctx.strokeStyle = '#5d3c20'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-24, 6); ctx.lineTo(-8, 0); ctx.lineTo(2, 8); ctx.lineTo(16, 0); ctx.lineTo(26, 7);
+        ctx.moveTo(-14, 12); ctx.lineTo(-2, 4); ctx.lineTo(12, 13);
+        ctx.stroke();
+        ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 4.4;
+        var s = e.state === 'telegraph' ? 13 + Math.sin(G.time * 24) * 2.4 : 11;
+        ctx.beginPath();
+        ctx.moveTo(-s, -s - 8); ctx.lineTo(s, s - 8);
+        ctx.moveTo(s, -s - 8); ctx.lineTo(-s, s - 8);
+        ctx.stroke();
+      } else {
+        var bang = Math.atan2(e.vy, e.vx);
+        ctx.rotate(bang);
+        ctx.fillStyle = flash ? '#fff' : '#ffb020';
+        ctx.beginPath(); ctx.roundRect(-16, -15, 32, 30, 7); ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.4; ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(16, -9); ctx.lineTo(34, 0); ctx.lineTo(16, 9); ctx.closePath();
+        ctx.fillStyle = '#8a5a33'; ctx.fill();
+        ctx.strokeStyle = '#5d3c20'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(21, -6); ctx.lineTo(25, 5); ctx.moveTo(26, -4); ctx.lineTo(29, 3); ctx.stroke();
+        circle(-4, -6, 4, '#fff'); circle(-3, -6, 1.9, '#241a3d');
+        ctx.fillStyle = 'rgba(36,26,61,.75)';
+        ctx.fillRect(-13, 4, 18, 5);
+      }
+    } else if (e.type === 'nest') {
+      ctx.beginPath();
+      ctx.ellipse(0, 12, 40, 24, 0, Math.PI, 0);
+      ctx.closePath();
+      ctx.fillStyle = flash ? '#fff' : '#7a4fc9'; ctx.fill();
+      ctx.strokeStyle = '#e4d4ff'; ctx.lineWidth = 2.6; ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, 10, 40, 10, 0, 0, TAU);
+      ctx.fillStyle = 'rgba(36,26,61,.35)'; ctx.fill();
+      circle(0, -2, 13, '#140d24', '#e4d4ff', 2.4);
+      circle(-24, 2, 5, '#e4d4ff'); circle(24, 4, 5, '#e4d4ff'); circle(-13, -12, 4.4, '#e4d4ff');
+      if (e.spawns >= 8) {
+        ctx.strokeStyle = '#241a3d'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(-20, -18); ctx.lineTo(-6, -4); ctx.lineTo(-14, 8); ctx.stroke();
+      }
+    } else if (e.type === 'mine') {
+      ctx.strokeStyle = '#241a3d'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      for (var i = 0; i < 8; i++) {
+        var a = i / 8 * TAU + e.seed;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 10, Math.sin(a) * 10);
+        ctx.lineTo(Math.cos(a) * 19, Math.sin(a) * 19);
+        ctx.stroke();
+      }
+      circle(0, 0, 13, flash ? '#fff' : '#3a2c5c', '#fff', 2.2);
+      var blink = e.state === 'armed' || Math.sin(G.time * 7 + e.seed * 5) > 0.25;
+      ctx.strokeStyle = blink ? '#e5484d' : '#8f2b31'; ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-6, -6); ctx.lineTo(6, 6); ctx.moveTo(6, -6); ctx.lineTo(-6, 6);
+      ctx.stroke();
+    }
+    ctx.restore();
+    if ((e.type === 'nest' || e.type === 'spitter' || e.type === 'burrower') && e.hp < e.maxhp && e.state !== 'hidden') {
+      var w = 44;
+      ctx.fillStyle = 'rgba(20,13,36,.65)';
+      ctx.fillRect(e.x - w / 2, y - e.r - 16, w, 6);
+      ctx.fillStyle = '#7ee787';
+      ctx.fillRect(e.x - w / 2 + 1, y - e.r - 15, (w - 2) * clamp(e.hp / e.maxhp, 0, 1), 4);
+    }
+  }
+
+  function drawPlayer(camY) {
+    var y = P.y - camY;
+    if (P.invuln > 0 && Math.sin(G.time * 26) > 0.35 && G.screen === 'playing') ctx.globalAlpha = 0.45;
+    ctx.save();
+    ctx.translate(P.x, y);
+    // lantern glow
+    var g = ctx.createRadialGradient(0, 0, 4, 0, 0, 86);
+    g.addColorStop(0, 'rgba(255,209,102,.5)'); g.addColorStop(1, 'rgba(255,209,102,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, 86, 0, TAU); ctx.fill();
+    // scarf trailing opposite movement
+    var back = P.moveAng + Math.PI;
+    ctx.save(); ctx.rotate(back);
+    ctx.beginPath();
+    ctx.moveTo(10, -6);
+    ctx.quadraticCurveTo(30, -10 + Math.sin(G.time * 9) * 4, 42, 2);
+    ctx.quadraticCurveTo(28, 8, 10, 7);
+    ctx.closePath();
+    ctx.fillStyle = '#ff7a66'; ctx.fill();
+    ctx.restore();
+    // gun
+    ctx.save(); ctx.rotate(P.aim);
+    ctx.fillStyle = '#241a3d';
+    ctx.beginPath(); ctx.roundRect(10, -5, 26, 10, 4); ctx.fill();
+    ctx.fillStyle = '#ffd166'; ctx.fillRect(30, -3, 6, 6);
+    ctx.restore();
+    // body
+    circle(0, 0, 17, '#2e9f8a', '#fff', 3);
+    circle(0, 0, 11, '#35bfa3');
+    // lantern on top
+    ctx.beginPath();
+    ctx.moveTo(-4, -16); ctx.lineTo(0, -27); ctx.lineTo(5, -16); ctx.closePath();
+    ctx.fillStyle = '#ffd166'; ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.stroke();
+    // eye towards aim
+    var ex = Math.cos(P.aim) * 5, ey = Math.sin(P.aim) * 5;
+    circle(ex, ey - 2, 5.4, '#fff');
+    circle(ex + Math.cos(P.aim) * 2, ey - 2 + Math.sin(P.aim) * 2, 2.5, '#241a3d');
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---------- HUD / start screen ---------- */
+  function updateHud() {
+    $('stat-shaft').textContent = G.level + '/5' + (G.loop ? ' +' + G.loop : '');
+    $('stat-score').textContent = G.score;
+    var hearts = '';
+    for (var i = 0; i < modeCfg().hearts; i++) hearts += i < G.hearts ? '♥' : '♡';
+    $('stat-hearts').textContent = hearts;
+    $('stat-lives').textContent = G.lives;
+    $('stat-bombs').textContent = G.bombs;
+  }
+  function refreshStart() {
+    var seg = document.querySelectorAll('.pp-seg button');
+    seg.forEach(function (btn) {
+      var on = btn.getAttribute('data-mode') === G.mode;
+      btn.classList.toggle('selected', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var prog = store.get('progress', null);
+    var cont = $('btn-continue');
+    if (prog && MODES[prog.mode]) {
+      cont.classList.remove('hidden');
+      cont.textContent = 'Continue — shaft ' + prog.level + ', ' + prog.score + ' pts (' + MODES[prog.mode].label + ')';
+    } else cont.classList.add('hidden');
+    var parts = [];
+    ['gentle', 'classic', 'heroic'].forEach(function (m) {
+      var best = store.get('best-' + m, 0);
+      if (best) parts.push(MODES[m].label + ' best ' + best);
+    });
+    $('record').textContent = parts.length ? parts.join(' · ') : 'No escapes yet — the lift is waiting.';
+  }
+  function syncSoundBtn() {
+    var b = $('btn-sound');
+    b.classList.toggle('muted', audio.muted);
+    b.setAttribute('aria-pressed', audio.muted ? 'false' : 'true');
+    b.setAttribute('aria-label', audio.muted ? 'Sound off' : 'Sound on');
   }
   function toggleMute() {
-    muted = !muted;
-    save("muted", muted ? "1" : "0");
-    refreshSound();
+    audio.muted = !audio.muted;
+    store.set('muted', audio.muted);
+    if (audio.master) audio.master.gain.value = audio.muted ? 0 : 0.5;
+    syncSoundBtn();
   }
-  function toggleMusic() {
-    musicOn = !musicOn;
-    if (music) {
-      sfx_default.mixer("music").gain.value = musicOn ? volume : 0;
+
+  /* ---------- input ---------- */
+  function canvasPos(ev) {
+    var r = canvas.getBoundingClientRect();
+    return { x: (ev.clientX - r.left - offX) / scale, y: (ev.clientY - r.top - offY) / scale };
+  }
+  canvas.addEventListener('pointermove', function (ev) {
+    if (ev.pointerType === 'touch') return;
+    var pos = canvasPos(ev);
+    input.mouseX = pos.x; input.mouseY = pos.y; input.mouseSeen = true;
+  });
+  canvas.addEventListener('pointerdown', function (ev) {
+    audioInit();
+    if (ev.pointerType === 'touch') { document.body.classList.add('touch'); return; }
+    var pos = canvasPos(ev);
+    input.mouseX = pos.x; input.mouseY = pos.y; input.mouseSeen = true;
+    if (ev.button === 2) throwBomb(pos.x, pos.y + G.camY);
+    else if (ev.button === 0) input.mouseDown = true;
+  });
+  window.addEventListener('pointerup', function (ev) { if (ev.button === 0) input.mouseDown = false; });
+  canvas.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+
+  function bindStick(id, key) {
+    var el = $(id), knob = el.querySelector('.stick-knob'), pid = null;
+    function setVec(ev) {
+      var r = el.getBoundingClientRect();
+      var dx = ev.clientX - (r.left + r.width / 2), dy = ev.clientY - (r.top + r.height / 2);
+      var d = Math.sqrt(dx * dx + dy * dy), max = r.width / 2 - 8;
+      if (d > max) { dx = dx / d * max; dy = dy / d * max; d = max; }
+      knob.style.transform = 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px))';
+      var mag = d / max;
+      input[key] = mag > 0.18 ? { x: dx / max, y: dy / max } : null;
+      if (key === 'stickAim' && mag <= 0.35) input[key] = null;
     }
-  }
-  var audioStarted = false;
-  function unlockAudio() {
-    if (!running || audioStarted) {
-      return;
+    el.addEventListener('pointerdown', function (ev) {
+      audioInit(); document.body.classList.add('touch');
+      pid = ev.pointerId; el.setPointerCapture(pid); setVec(ev); ev.preventDefault();
+    });
+    el.addEventListener('pointermove', function (ev) { if (ev.pointerId === pid) setVec(ev); });
+    function end(ev) {
+      if (ev.pointerId !== pid) return;
+      pid = null; input[key] = null;
+      knob.style.transform = 'translate(-50%,-50%)';
     }
-    if (navigator.userActivation && !navigator.userActivation.isActive) {
-      return;
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+  }
+  bindStick('stick-move', 'stickMove');
+  bindStick('stick-aim', 'stickAim');
+  $('btn-bomb').addEventListener('pointerdown', function (ev) {
+    ev.preventDefault(); audioInit();
+    var aim = aimPoint();
+    throwBomb(aim.x, aim.y);
+  });
+
+  window.addEventListener('keydown', function (ev) {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(ev.code) >= 0 &&
+        G.screen === 'playing') ev.preventDefault();
+    input.keys[ev.code] = true;
+    audioInit();
+    if (ev.repeat) return;
+    if (ev.code === 'KeyM') toggleMute();
+    if ((ev.code === 'Escape' || ev.code === 'KeyP')) {
+      if (G.screen === 'playing') pauseGame();
+      else if (G.screen === 'panel' && G.panelKind === 'pause') resumeGame();
     }
-    audioStarted = true;
-    initAudio();
+    if (G.screen === 'playing' && (ev.code === 'KeyE' || ev.code === 'ShiftLeft' || ev.code === 'ShiftRight' || ev.code === 'KeyB')) {
+      var aim = aimPoint();
+      throwBomb(aim.x, aim.y);
+    }
+  });
+  window.addEventListener('keyup', function (ev) { input.keys[ev.code] = false; });
+  window.addEventListener('blur', function () {
+    input.keys = {}; input.mouseDown = false;
+    if (G.screen === 'playing') pauseGame();
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && G.screen === 'playing') pauseGame();
+  });
+
+  function resumeGame() {
+    $('overlay').classList.add('hidden');
+    G.screen = 'playing';
   }
-  async function initAudio() {
-    await sfx_default.init();
-    refreshSound();
-    await Promise.all([
-      sfx_default.sound("hit", new Sound("custom", [2, 1, 0], 1), [110, 0], 0.2),
-      sfx_default.sound("fire", new Sound("square", [0.2, 0.1, 0], 0.2), [660, 110], 0.1),
-      sfx_default.sound("eject", new Sound("triangle", [0.2, 0.1, 0], 0.2), [220, 0], 0.1),
-      sfx_default.sound("launch", new Sound("custom", [1, 0.5, 0], 1), [880, 0], 0.1),
-      sfx_default.sound("explode", new Sound("custom", [5, 1, 0], 1), [220, 0], 1),
-      sfx_default.sound("item", new Sound("square", [0.3, 0.1, 0], 1), [220, 440, 220, 440, 220, 440, 220, 440], 0.3),
-      sfx_default.music("music", [
-        new Channel(new Sound("sawtooth", [0.2, 0.2], 0.2), "2c5eb5g5,1f4ab4c5,1g4bb4d5,2c5eb5g5,1f4ab4c5,1bb4d5ff5|3|", 1),
-        new Channel(new Sound("square", [1, 0.3], 0.2), "2c4,2c4,1c3,2c4,3ab3,2ab3,2ab2,2ab3,2f2,2f2,2g3,2g2,2bb2,2bb3,2g2,2g3,2c4,2c4,1c3,2c4,3ab3,2ab3,2ab2,2ab3,1f2,1f3,1f2,1f3,2g3,2g2,1bb2,1,2bb3,2g2,2g3|3|", 0.125),
-        new Channel(new Sound("square", [0.5, 0.5], 1), "2,2c5,2eb5,1g5,2d5,3c5,4ab4,2,2f4,2g4,1f4,2bb4,1eb4,2g4,2b4,2g4,2,2c5,2eb5,1g5,2d5,3c5,4ab4,2,2g5,3bb5,3eb6,2d6,2bb5,2c6,2,2c5,2eb5,1g5,2d5,3c5,4ab4,2,2f4,2g4,1f4,2bb4,1eb4,2g4,2b4,2g4,2,2c5,2eb5,1g5,2d5,3c5,4ab4,2,.5g5,.5bb5,.5c6,.5eb6,2f6,1b5,3eb6,1d6,1d5,1c6,1c5,2bb5", 0.125)
-      ])
-    ]);
-    sfx_default.mixer("music").gain.value = musicOn ? volume : 0;
-    music = sfx_default.play("music", true, "music");
+  $('btn-pause').addEventListener('click', function () { audioInit(); pauseGame(); });
+  $('btn-sound').addEventListener('click', function () { audioInit(); toggleMute(); });
+  document.querySelectorAll('.pp-seg button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      G.mode = btn.getAttribute('data-mode');
+      store.set('mode', G.mode);
+      refreshStart();
+    });
+  });
+  $('btn-play').addEventListener('click', function () { audioInit(); startRun(G.mode); });
+  $('btn-continue').addEventListener('click', function () {
+    audioInit();
+    var prog = store.get('progress', null);
+    if (!prog) return;
+    G.mode = prog.mode; G.level = prog.level; G.loop = prog.loop || 0;
+    G.score = prog.score; G.lives = prog.lives; G.hearts = prog.hearts; G.bombs = prog.bombs;
+    G.kills = 0; G.crystals = 0;
+    startLevel();
+  });
+  $('ov-primary').addEventListener('click', function () {
+    audioInit();
+    if (G.panelKind === 'pause') resumeGame();
+    else if (G.panelKind === 'clear') startLevel();
+    else if (G.panelKind === 'victory') { G.loop++; G.level = 1; G.lives = modeCfg().lives; G.hearts = modeCfg().hearts; startLevel(); }
+    else if (G.panelKind === 'over') startRun(G.mode);
+  });
+  $('ov-secondary').addEventListener('click', function () {
+    audioInit();
+    if (G.panelKind === 'pause') { G.hearts = modeCfg().hearts; startLevel(); }
+    else if (G.panelKind === 'victory') startRun(G.mode);
+  });
+  $('ov-tertiary').addEventListener('click', function () { toMenu(); });
+
+  /* ---------- sizing + loop ---------- */
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    var w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    viewH = clamp(W * h / w, 480, 1080);
+    viewW = W;
+    scale = Math.min(w / viewW, h / viewH);
+    offX = (w - viewW * scale) / 2;
+    offY = (h - viewH * scale) / 2;
   }
-  function bind() {
-    on(document, "keydown", (e) => {
-      keys2[e.code] = true;
-      unlockAudio();
-      if (e.code === "Space") {
-        e.preventDefault();
-        if (!e.repeat) {
-          toggleMusic();
-        }
-      } else if (e.code === "KeyM" && !e.repeat) {
-        toggleMute();
-      } else if (e.code.indexOf("Arrow") === 0) {
-        e.preventDefault();
+  window.addEventListener('resize', resize);
+  window.addEventListener('pewplay-theme', function () { tile = null; });
+
+  var lastT = 0;
+  function frame(t) {
+    requestAnimationFrame(frame);
+    var dt = Math.min(0.05, lastT ? (t - lastT) / 1000 : 0.016);
+    lastT = t;
+    if (G.screen === 'playing' && !G.frozen) {
+      var steps = Math.max(1, Math.ceil(dt / (1 / 60)));
+      for (var i = 0; i < steps; i++) {
+        if (G.screen !== 'playing') break;
+        update(dt / steps);
       }
-    });
-    on(document, "keyup", (e) => {
-      keys2[e.code] = false;
-    });
-    on(window, "blur", () => {
-      for (const k in keys2) keys2[k] = false;
-      mouse.fire = false;
-    });
-    on(document, "pointerdown", (e) => {
-      if (e.target === soundBtn || e.target === bombBtn) {
-        return;
-      }
-      e.preventDefault();
-      if (e.pointerType === "mouse") {
-        setTouchMode(false);
-        mouse.active = true;
-        const p = toGame(e.clientX, e.clientY);
-        scene.pointer(p.x, p.y);
-        if (e.button === 0) {
-          mouse.fire = true;
-        } else if (e.button === 2) {
-          bomb();
-        }
-        advance();
-        return;
-      }
-      setTouchMode(true);
-      mouse.active = false;
-      const x = e.clientX, y = e.clientY;
-      let stick = null;
-      if (onPicture(x, y)) {
-        if (direct.id < 0) {
-          direct.id = e.pointerId;
-          direct.x = x;
-          direct.y = y;
-        }
-      } else {
-        stick = x < window.innerWidth / 2 ? moveStick : aimStick;
-        if (stick.id < 0) {
-          stick.id = e.pointerId;
-          stick.ox = stick.x = x;
-          stick.oy = stick.y = y;
-          showStick(stick, x, y, 0, 0);
-        }
-      }
-      advance();
-    }, { passive: false });
-    on(document, "pointermove", (e) => {
-      if (e.pointerType === "mouse") {
-        const p = toGame(e.clientX, e.clientY);
-        scene.pointer(p.x, p.y);
-        mouse.active = true;
-        return;
-      }
-      if (e.pointerId === direct.id) {
-        direct.x = e.clientX;
-        direct.y = e.clientY;
-      }
-      for (const stick of [moveStick, aimStick]) {
-        if (e.pointerId === stick.id) {
-          stick.x = e.clientX;
-          stick.y = e.clientY;
-          const v = stickVec(stick);
-          showStick(stick, stick.ox, stick.oy, v.x * STICK_RADIUS, v.y * STICK_RADIUS);
-        }
-      }
-    });
-    const release = (e) => {
-      if (e.pointerType === "mouse") {
-        if (e.button === 0 || e.type === "pointercancel") {
-          mouse.fire = false;
-        }
-        return;
-      }
-      if (e.pointerId === direct.id) {
-        direct.id = -1;
-      }
-      for (const stick of [moveStick, aimStick]) {
-        if (e.pointerId === stick.id) {
-          stick.id = -1;
-          showStick(stick, stick.rest.x, stick.rest.y, 0, 0);
-        }
-      }
-    };
-    on(document, "pointerup", release);
-    on(document, "pointerup", unlockAudio, true);
-    on(document, "click", unlockAudio, true);
-    on(document, "pointercancel", release);
-    on(bombBtn, "pointerdown", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      setTouchMode(e.pointerType !== "mouse");
-      bombBtn.classList.add("pressed");
-      if (!running || scene.hud.satus !== 1 /* run */) {
-        advance();
-      } else {
-        bomb();
-      }
-    });
-    const unpress = () => bombBtn.classList.remove("pressed");
-    on(bombBtn, "pointerup", unpress);
-    on(bombBtn, "pointercancel", unpress);
-    on(bombBtn, "pointerleave", unpress);
-    on(soundBtn, "pointerdown", (e) => e.stopPropagation());
-    on(soundBtn, "click", (e) => {
-      e.preventDefault();
-      toggleMute();
-      soundBtn.blur();
-    });
-    on(document, "contextmenu", (e) => e.preventDefault());
-    on(document, "selectstart", (e) => e.preventDefault());
-    on(window, "resize", layout);
-    on(window, "orientationchange", () => setTimeout(layout, 100));
-    on(document, "visibilitychange", () => {
-      if (document.hidden) {
-        sfx_default.suspend();
-        mouse.fire = false;
-      } else {
-        time = performance.now();
-        sfx_default.resume();
-      }
-    });
+      updateHud();
+    }
+    if (G.screen !== 'start') draw();
   }
-  async function start() {
-    muted = load("muted") === "1";
-    refreshSound();
-    const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-    setTouchMode(!!coarse || navigator.maxTouchPoints > 0 && !window.matchMedia("(pointer: fine)").matches);
-    bind();
-    layout();
-    await Sprite.load(texture_default2, texture_default);
-    await Sprite.tint(ctx, 0.8, 0.3, 0.1);
-    await Sprite.tint(ctx, 0.4, 0.9, 0.4);
-    await Sprite.tint(ctx, 1, 0.7, 0);
-    await Sprite.tint(ctx, 0.1, 1, 1);
-    await Sprite.tint(ctx, 0.8, 0.1, 1);
-    await Sprite.tint(ctx, 1, 0.2, 0.2);
-    buffer.width = GW;
-    buffer.height = GH;
-    loaded = true;
-    document.body.classList.add("ready");
-    layout();
-    time = performance.now();
-    update();
+
+  /* ---------- test / screenshot hooks ---------- */
+  function arrange(kind) {
+    startRun('classic');
+    if (kind === 'nest') { G.level = 3; genLevel(3, 0); }
+    G.frozen = true;
+    G.screen = 'playing';
+    $('banner').classList.remove('show');
+    $('overlay').classList.add('hidden');
+    P.x = 300; P.y = 620; P.aim = -0.5; P.invuln = 0;
+    G.camY = 240; G.autoY = 240;
+    G.enemies = G.enemies.filter(function (e) { return e.y > 1500; });
+    G.pickups = G.pickups.filter(function (pk) { return pk.y > 1500; });
+    function add(type, x, y, state) {
+      var hp = { shardling: 2, spitter: 6, burrower: 4, nest: 22, mine: 1 }[type];
+      G.enemies.push({ type: type, x: x, y: y, vx: 0, vy: 0, hp: hp, maxhp: hp,
+        r: { shardling: 15, spitter: 20, burrower: 17, nest: 30, mine: 14 }[type],
+        t: 1.3, state: state || 'idle', cd: 2, spawns: 0, flash: 0, seed: 3 });
+    }
+    if (kind === 'lift') {
+      P.y = G.len - 430; P.x = 290; P.aim = 0.7;
+      G.camY = G.len - 430 - viewH * 0.52; G.autoY = G.camY;
+      add('shardling', 430, G.len - 560);
+      add('shardling', 470, G.len - 500);
+      add('spitter', 150, G.len - 640);
+      G.pickups = G.pickups.filter(function (pk) { return pk.y < G.len - 900; });
+      for (var ci = 0; ci < 5; ci++) G.pickups.push({ type: 'crystal', x: 360 + ci * 30, y: G.len - 330 + Math.sin(ci) * 12, t: ci });
+      G.pickups.push({ type: 'medkit', x: 180, y: G.len - 300, t: 0 });
+      G.bullets.push({ x: 380, y: G.len - 470, vx: 500, vy: -260, t: 0 });
+    } else if (kind === 'nest') {
+      add('nest', 430, 520);
+      add('shardling', 380, 600); add('shardling', 480, 640); add('shardling', 430, 700);
+      add('burrower', 170, 760, 'hidden');
+      add('mine', 520, 800);
+      add('spitter', 140, 470);
+      G.bombsFlying.push({ x: 360, y: 560, sx: 300, sy: 620, tx: 430, ty: 520, t: 0.3, dur: 0.55 });
+      G.bullets.push({ x: 340, y: 600, vx: 560, vy: -180, t: 0 });
+      G.orbs.push({ x: 210, y: 540, vx: 150, vy: 120, t: 0 });
+    } else {
+      add('shardling', 450, 520); add('shardling', 500, 610); add('shardling', 420, 700);
+      add('spitter', 150, 500);
+      add('burrower', 480, 820, 'hidden');
+      add('mine', 180, 840);
+      G.bullets.push({ x: 360, y: 590, vx: 580, vy: -220, t: 0 });
+      G.bullets.push({ x: 390, y: 575, vx: 580, vy: -220, t: 0 });
+      G.orbs.push({ x: 220, y: 560, vx: 160, vy: 110, t: 0 });
+      for (var cj = 0; cj < 5; cj++) G.pickups.push({ type: 'crystal', x: 170 + cj * 30, y: 700 + Math.sin(cj * 1.2) * 16, t: cj });
+    }
+    G.score = 1230; G.hearts = 3; G.bombs = 2; G.lives = 3;
+    updateHud();
+    resize(); draw();
   }
-  if (document.readyState === "complete") {
-    start();
-  } else {
-    on(window, "load", start);
-  }
+  window.FallBackHero = {
+    arrange: arrange,
+    start: startRun,
+    state: function () {
+      return { screen: G.screen, mode: G.mode, level: G.level, loop: G.loop, score: G.score,
+               lives: G.lives, hearts: G.hearts, bombs: G.bombs, camY: Math.round(G.camY),
+               len: G.len, px: Math.round(P.x), py: Math.round(P.y),
+               enemies: G.enemies.length, kills: G.kills, crystals: G.crystals,
+               panel: G.panelKind };
+    },
+    debug: {
+      setPlayer: function (x, y) { P.x = x; P.y = y; },
+      setCam: function (y) { G.camY = y; G.autoY = y; },
+      hurt: function () { P.invuln = 0; hurtPlayer('test'); },
+      bomb: function (x, y) { throwBomb(x, y); },
+      unfreeze: function () { G.frozen = false; },
+      enemies: function () { return G.enemies.map(function (e) { return e.type + '@' + Math.round(e.x) + ',' + Math.round(e.y) + ' hp' + Math.ceil(e.hp); }); }
+    }
+  };
+
+  /* ---------- init ---------- */
+  if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
+  genLevel(1, 0);
+  refreshStart();
+  syncSoundBtn();
+  resize();
+  requestAnimationFrame(frame);
 })();

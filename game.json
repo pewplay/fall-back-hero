@@ -1,34 +1,89 @@
 {
   "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
   "title": "Fall Back Hero",
-  "description": "Retreat through an alien cave in this free pixel-art top-down shooter: blast swarming spiders and outrun the scrolling screen in your browser.",
-  "about": "An alien lifeform has nested in a cave beside a fallen meteor, and your elite squad has been sent to secure it. Things go wrong fast: the screen keeps scrolling down, and any soldier left behind at the top edge is lost, so you must fall back through the tunnels while fighting everything in your way.\n\nAim freely and hold fire to spray plasma at purple runners pouring out of burrows, turret aliens that shoot back, mines that explode on contact and worms that burst out of the ground. Bombs land where you aim and clear whole crowds, but there are only a few, so pick up bomb crates to refill them and medkits to heal. You have three men and five hand-made levels to survive.\n\nOriginally created by Tricsi (development), Tayrassin (game and level design) and Gotshi (music) for js13kGames 2019.",
-  "howToPlay": "Keep moving down through the cave before the scrolling screen catches you at the top edge. Shoot the aliens, throw bombs at groups, and grab medkits and bomb crates along the way. Reach the bottom of the cave to clear the level; lose all three men and the game is over.",
+  "description": "Fall back down five collapsing mine shafts with Wick the lantern robot in this free twin-stick shooter: the rubble front never stops, so keep moving and reach the lift.",
+  "about": "The old crystal mine is caving in behind Wick, a little lantern robot who stayed down too long. A wall of rubble scrolls down every shaft and never stops: dawdle, backtrack for loot, or get pinned in a corner, and the collapse front will catch you. Your only way out is down, to the lift at the bottom of each of the five shafts.\n\nAim freely and hold fire to blast diamond shardlings that swarm out of spawning mounds, round spitters that lob glowing orbs, square burrowers that burst out of cracked ground marked with a red cross, and spiked mines that explode on contact. Bombs land where you aim and clear whole crowds and mounds, but you only carry a few, so grab bomb crates to refill them and medkits to patch your hearts. Crystals are worth points if you dare to detour for them.\n\nThree modes: Gentle slows the collapse and gives you five heroes, Classic gives you three, and Heroic speeds the front up and pays 1.5x points. Clear all five shafts and the last lift rises into daylight — then you can fall again, faster.",
+  "howToPlay": "Keep falling back down the shaft before the striped collapse front catches you at the top. Shoot the critters, throw bombs at mounds and crowds, grab medkits, bomb crates and crystals, and reach the lift at the bottom to clear the shaft. Lose all your heroes and the mine keeps Wick.",
   "controls": [
-    { "input": "W A S D or arrow keys", "action": "Move" },
-    { "input": "Mouse + left click", "action": "Aim and fire" },
-    { "input": "Right click", "action": "Throw a bomb at the cursor" },
-    { "input": "On-screen buttons", "action": "Left pad moves, right pad aims and fires, Bomb button throws a bomb" },
-    { "input": "Space / speaker button", "action": "Toggle music / mute all sound" }
+    {
+      "input": "W A S D or arrow keys",
+      "action": "Move"
+    },
+    {
+      "input": "Mouse + hold left click",
+      "action": "Aim and fire"
+    },
+    {
+      "input": "Right click, E or Shift",
+      "action": "Throw a bomb at the cursor"
+    },
+    {
+      "input": "I J K L",
+      "action": "Aim and fire with the keyboard"
+    },
+    {
+      "input": "On-screen sticks + Bomb button",
+      "action": "Left stick moves, right stick aims and fires"
+    },
+    {
+      "input": "Esc / P",
+      "action": "Pause"
+    },
+    {
+      "input": "M",
+      "action": "Sound on or off"
+    }
   ],
   "tips": [
-    "Stay near the middle of the screen: too high and the scrolling edge kills you, too low and you run into enemies you have not seen yet.",
-    "Burrows keep spawning runners while you are close, so destroy the crowd with a bomb and move past quickly.",
-    "Turret aliens only start shooting when you get near them, so take them out from a distance.",
-    "Save at least one bomb for the narrow passages where runners pile up."
+    "Stay in the lower half of the screen: the collapse front kills anything it touches, but hugging the bottom means meeting critters you have not seen yet.",
+    "Mounds keep spawning shardlings while you are near. One bomb destroys a mound outright — it is usually worth it.",
+    "A red cross on cracked ground means a burrower is about to burst out. Keep moving or shoot it as it surfaces.",
+    "Spitters telegraph with a glowing orb before they shoot. Break line of sight behind a rock and their orbs splash harmlessly.",
+    "Save at least one bomb for the last shaft, where mounds and mines crowd the lift approach."
   ],
   "faq": [
-    { "question": "Is Fall Back Hero free to play?", "answer": "Yes, it is completely free and runs in your browser with nothing to install." },
-    { "question": "Can I play on a phone or tablet?", "answer": "Yes. Touch devices get a twin-stick layout with a move pad, an aim-and-fire pad and a bomb button; it works in portrait and landscape, though a mouse gives more precise aiming." },
-    { "question": "How many levels are there?", "answer": "There are five levels; your score and remaining men carry over from one level to the next." }
+    {
+      "question": "Is Fall Back Hero free to play?",
+      "answer": "Yes, it is completely free and runs in your browser with nothing to install."
+    },
+    {
+      "question": "Can I play on a phone or tablet?",
+      "answer": "Yes. Touch devices get a twin-stick layout: the left stick moves, the right stick aims and fires, and the Bomb button throws a bomb where you aim."
+    },
+    {
+      "question": "How many shafts are there?",
+      "answer": "Five shafts, each longer and faster than the last. Your score, heroes and bombs carry over, and after the last lift you can loop again with a faster collapse front."
+    },
+    {
+      "question": "What is the difference between Gentle, Classic and Heroic?",
+      "answer": "Gentle slows the collapse front and gives you five heroes and five hearts. Classic gives three heroes. Heroic speeds the front up, makes critters quicker, and pays 1.5x points."
+    },
+    {
+      "question": "Is my run saved?",
+      "answer": "Yes. Your shaft, score, heroes and bombs are saved in your browser, and the start screen offers Continue. Best scores per mode are saved too."
+    },
+    {
+      "question": "I am colorblind. Can I still play?",
+      "answer": "Yes. Every critter has its own shape: diamond shardlings, round spitters, square burrowers with a drill, spiked mines with a cross, and mounds with eggs. Danger is marked with crosses, stripes and warning chevrons, never color alone."
+    }
   ],
   "category": "Action",
-  "tags": ["shooter", "top-down", "pixel-art", "aliens", "retro", "js13k"],
-  "author": "Tricsi, Tayrassin & Gotshi",
+  "tags": [
+    "shooter",
+    "top-down",
+    "twin-stick",
+    "arcade",
+    "colorblind friendly"
+  ],
+  "author": "PewPlay",
   "playMode": "SinglePlayer",
   "orientation": "any",
   "cover": "cover.png",
-  "screenshots": ["screenshots/1.png", "screenshots/2.png", "screenshots/3.png"],
+  "screenshots": [
+    "screenshots/1.png",
+    "screenshots/2.png",
+    "screenshots/3.png"
+  ],
   "added": "2026-10-01",
   "draft": false
 }
