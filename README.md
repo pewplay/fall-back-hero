@@ -14,8 +14,9 @@ Keep falling back down the shaft before the striped collapse front catches you a
 | Mouse + hold left click | Aim and fire |
 | Right click, E or Shift | Throw a bomb at the cursor |
 | I J K L | Aim and fire with the keyboard |
-| On-screen sticks + Bomb button | Left stick moves, right stick aims and fires |
-| Esc / P | Pause |
+| Floating twin sticks + BOMB button | Left stick moves, right stick aims and fires, BOMB throws a bomb where you aim |
+| Red button, top-right | Fullscreen on or off |
+| Esc / P | Pause (Esc leaves fullscreen first) |
 | M | Sound on or off |
 
 ## Run it locally
