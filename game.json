@@ -22,16 +22,20 @@
       "action": "Aim and fire with the keyboard"
     },
     {
-      "input": "On-screen sticks + Bomb button",
-      "action": "Left stick moves, right stick aims and fires"
+      "input": "Floating twin sticks + BOMB button",
+      "action": "Left stick moves, right stick aims and fires, BOMB throws a bomb where you aim"
     },
     {
       "input": "Esc / P",
-      "action": "Pause"
+      "action": "Pause (Esc leaves fullscreen first)"
     },
     {
       "input": "M",
       "action": "Sound on or off"
+    },
+    {
+      "input": "Red button, top-right",
+      "action": "Fullscreen on or off"
     }
   ],
   "tips": [
@@ -48,7 +52,7 @@
     },
     {
       "question": "Can I play on a phone or tablet?",
-      "answer": "Yes. Touch devices get a twin-stick layout: the left stick moves, the right stick aims and fires, and the Bomb button throws a bomb where you aim."
+      "answer": "Yes. Touch devices get floating twin sticks that appear where your thumbs land: the left stick moves, the right stick aims and fires, and the BOMB button throws a bomb where you aim. It works in portrait and landscape, with a red fullscreen button top-right."
     },
     {
       "question": "How many shafts are there?",

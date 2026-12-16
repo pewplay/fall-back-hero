@@ -1,4 +1,9 @@
-/* Fall Back Hero — original PewPlay game.
+/* Fall Back Hero — original PewPlay game, deep visual rework: zero-bar
+   lantern-sign HUD (mode + shaft progress top-left, big score top-centre,
+   red fullscreen + pause/sound top-right, also in the menu), full-bleed
+   shaft with rock, timber and crystals continuing past the walls, floating
+   twin sticks + ghost BOMB button on touch (never on desktop). Gameplay,
+   modes and saves unchanged.
    Wick, a little lantern robot, falls back down five collapsing mine shafts.
    The collapse front scrolls down from the top and never stops: reach the
    lift at the bottom of each shaft. Twin-stick shooting, limited bombs,
@@ -257,7 +262,9 @@
     genLevel(G.level, G.loop);
     G.frozen = false;
     $('start').classList.add('hidden');
-    $('play').classList.remove('hidden');
+    $('hud-mode').classList.remove('hidden');
+    $('scoreboard').classList.remove('hidden');
+    $('btn-pause').classList.remove('hidden');
     $('overlay').classList.add('hidden');
     G.screen = 'playing';
     resize();
@@ -281,7 +288,10 @@
   function toMenu() {
     G.screen = 'start';
     $('overlay').classList.add('hidden');
-    $('play').classList.add('hidden');
+    $('hud-mode').classList.add('hidden');
+    $('scoreboard').classList.add('hidden');
+    $('btn-pause').classList.add('hidden');
+    $('warn').classList.add('hidden');
     $('start').classList.remove('hidden');
     refreshStart();
   }
@@ -687,14 +697,115 @@
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 2; ctx.stroke(); }
   }
+  /* rock, strata, timber and crystals continuing past the shaft walls,
+     so the full screen is mine, never empty bands */
+  function drawOutside(p) {
+    var w = window.innerWidth, h = window.innerHeight;
+    var g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, p.wall); g.addColorStop(0.5, p.outside); g.addColorStop(1, p.wallDark);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    var rng = mulberry32(1234);
+    ctx.strokeStyle = p.wallDark; ctx.lineWidth = 3;
+    for (var i = 0; i < 46; i++) {
+      var x = rng() * w, y = rng() * h, len = 30 + rng() * 90;
+      ctx.globalAlpha = 0.35 + rng() * 0.4;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      ctx.lineTo(x + (rng() - 0.5) * 36, y + len * 0.5);
+      ctx.lineTo(x + (rng() - 0.5) * 50, y + len); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    /* wavy strata bands through the rock */
+    ctx.strokeStyle = p.wallEdge; ctx.lineWidth = 5;
+    for (var band = 0; band < 7; band++) {
+      var by = 60 + band * (h / 6) + rng() * 30;
+      ctx.globalAlpha = 0.28;
+      ctx.beginPath(); ctx.moveTo(-10, by);
+      for (var bx = 0; bx <= w + 80; bx += 80) ctx.quadraticCurveTo(bx + 40, by + (rng() - 0.5) * 34, bx + 80, by + (rng() - 0.5) * 18);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    /* crystal clusters glinting in the rock */
+    for (var c = 0; c < 14; c++) {
+      var cx2 = rng() * w, cy2 = rng() * h;
+      if (cx2 > offX - 26 && cx2 < offX + W * scale + 26 && cy2 > offY - 10) continue;
+      ctx.save(); ctx.translate(cx2, cy2); ctx.rotate((rng() - 0.5) * 0.9);
+      ctx.fillStyle = c % 3 ? '#39c2d7' : '#a06ee8';
+      ctx.globalAlpha = 0.75;
+      ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(8, 4); ctx.lineTo(0, 14); ctx.lineTo(-8, 4); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.75)';
+      ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(4, 2); ctx.lineTo(0, 8); ctx.lineTo(-4, 2); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    /* timber frames flanking the shaft */
+    var postW = Math.max(16, 26 * scale);
+    [offX - postW - 10, offX + W * scale + 10].forEach(function (px) {
+      if (px < -postW || px > w) return;
+      ctx.fillStyle = '#5d3c20'; ctx.fillRect(px, 0, postW, h);
+      ctx.fillStyle = '#8a5a33'; ctx.fillRect(px + 3, 0, 5, h);
+      ctx.strokeStyle = 'rgba(36,20,8,.55)'; ctx.lineWidth = 2;
+      for (var y2 = 26; y2 < h; y2 += 64) { ctx.beginPath(); ctx.moveTo(px, y2); ctx.lineTo(px + postW, y2 + 10); ctx.stroke(); }
+      /* hanging lanterns */
+      for (var ly = 120; ly < h; ly += 230) {
+        var lx = px + postW / 2;
+        var glow = ctx.createRadialGradient(lx, ly, 4, lx, ly, 74);
+        glow.addColorStop(0, 'rgba(255,209,102,.55)'); glow.addColorStop(1, 'rgba(255,209,102,0)');
+        ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(lx, ly, 74, 0, TAU); ctx.fill();
+        ctx.strokeStyle = '#241a3d'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(lx, ly - 34); ctx.lineTo(lx, ly - 12); ctx.stroke();
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath(); ctx.moveTo(lx - 9, ly + 12); ctx.lineTo(lx - 6, ly - 12); ctx.lineTo(lx + 6, ly - 12); ctx.lineTo(lx + 9, ly + 12); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#241a3d'; ctx.lineWidth = 2.4; ctx.stroke();
+      }
+    });
+  }
+  /* timber support frames + wall crystals inside the shaft, scrolling by */
+  function drawTimber(p, camY) {
+    var step = 380, first = Math.floor(camY / step) * step;
+    for (var wy = first; wy < camY + viewH + step; wy += step) {
+      var y = wy - camY;
+      var lx = leftWall(wy + 60), rx = rightWall(wy + 60);
+      ctx.fillStyle = 'rgba(93,60,32,.9)';
+      ctx.fillRect(lx - 4, y, 17, 150); ctx.fillRect(rx - 13, y, 17, 150);
+      /* short diagonal braces from the posts, never a barrier across */
+      ctx.strokeStyle = 'rgba(93,60,32,.9)'; ctx.lineWidth = 13; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(lx + 8, y + 8); ctx.lineTo(lx + 74, y + 62); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(rx - 8, y + 8); ctx.lineTo(rx - 74, y + 62); ctx.stroke();
+      ctx.fillStyle = 'rgba(138,90,51,.9)';
+      ctx.fillRect(lx - 1, y + 2, 5, 146); ctx.fillRect(rx - 10, y + 2, 5, 146);
+      /* lantern hanging from the crossbeam */
+      var hx = lx + 30, hy = y + 96;
+      var glow = ctx.createRadialGradient(hx, hy, 3, hx, hy, 58);
+      glow.addColorStop(0, 'rgba(255,209,102,.5)'); glow.addColorStop(1, 'rgba(255,209,102,0)');
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(hx, hy, 58, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#241a3d'; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(lx + 12, y + 62); ctx.lineTo(hx, hy - 10); ctx.stroke();
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath(); ctx.moveTo(hx - 8, hy + 11); ctx.lineTo(hx - 5, hy - 10); ctx.lineTo(hx + 5, hy - 10); ctx.lineTo(hx + 8, hy + 11); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#241a3d'; ctx.lineWidth = 2.2; ctx.stroke();
+    }
+    /* crystal clusters in the walls */
+    var rng = mulberry32(777 + Math.floor(camY / 300));
+    for (var i = 0; i < 10; i++) {
+      var cy3 = rng() * (viewH + 120) - 60, left = rng() < 0.5;
+      var edge = left ? leftWall(camY + cy3) : rightWall(camY + cy3);
+      var cx3 = left ? edge - 16 - rng() * 26 : edge + 16 + rng() * 26;
+      ctx.save(); ctx.translate(cx3, cy3); ctx.rotate((rng() - 0.5) * 1.1);
+      ctx.fillStyle = i % 3 ? '#39c2d7' : '#a06ee8'; ctx.globalAlpha = 0.9;
+      ctx.beginPath(); ctx.moveTo(0, -15); ctx.lineTo(7, 4); ctx.lineTo(0, 13); ctx.lineTo(-7, 4); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.8)';
+      ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(3.5, 2); ctx.lineTo(0, 7); ctx.lineTo(-3.5, 2); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
   function draw() {
     var p = pal();
     if (!tile || tile._theme !== document.documentElement.getAttribute('data-theme')) {
       makeTile(p); tile._theme = document.documentElement.getAttribute('data-theme');
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = p.outside;
-    ctx.fillRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+    drawOutside(p);
     var shx = G.shake ? (Math.random() - 0.5) * G.shake : 0;
     var shy = G.shake ? (Math.random() - 0.5) * G.shake : 0;
     ctx.translate(offX + shx * scale, offY + shy * scale);
@@ -741,6 +852,8 @@
         ctx.stroke();
       }
     });
+
+    drawTimber(p, camY);
 
     /* lift */
     var liftY = G.len - 150 - camY;
@@ -1083,11 +1196,16 @@
   }
 
   /* ---------- HUD / start screen ---------- */
+  var hudCache = '';
   function updateHud() {
-    $('stat-shaft').textContent = G.level + '/5' + (G.loop ? ' +' + G.loop : '');
-    $('stat-score').textContent = G.score;
     var hearts = '';
     for (var i = 0; i < modeCfg().hearts; i++) hearts += i < G.hearts ? '♥' : '♡';
+    var key = [G.mode, G.level, G.loop, G.score, hearts, G.lives, G.bombs].join('|');
+    if (key === hudCache) return;
+    hudCache = key;
+    $('hud-mode-name').textContent = modeCfg().label + (modeCfg().mul > 1 ? ' ×' + modeCfg().mul : '');
+    $('hud-mode-sub').textContent = 'Shaft ' + G.level + '/5' + (G.loop ? ' +' + G.loop : '') + ' · ' + SHAFT_NAMES[G.level - 1];
+    $('stat-score').textContent = G.score;
     $('stat-hearts').textContent = hearts;
     $('stat-lives').textContent = G.lives;
     $('stat-bombs').textContent = G.bombs;
@@ -1146,37 +1264,54 @@
   window.addEventListener('pointerup', function (ev) { if (ev.button === 0) input.mouseDown = false; });
   canvas.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
 
-  function bindStick(id, key) {
-    var el = $(id), knob = el.querySelector('.stick-knob'), pid = null;
+  /* floating twin sticks: the stick appears where the thumb lands in its
+     half of the screen (ghost at rest in the corner), poco invasivi */
+  function bindStick(zoneSel, id, key) {
+    var zone = document.querySelector(zoneSel), el = $(id), knob = el.querySelector('.stick-knob'), pid = null, cx = 0, cy = 0;
+    function place(x, y) {
+      var r = el.offsetWidth / 2;
+      cx = clamp(x, r + 6, window.innerWidth - r - 6);
+      cy = clamp(y, r + 6, window.innerHeight - r - 26);
+      el.style.left = cx + 'px'; el.style.top = cy + 'px';
+      el.style.right = 'auto'; el.style.bottom = 'auto';
+      el.classList.add('floating');
+    }
     function setVec(ev) {
-      var r = el.getBoundingClientRect();
-      var dx = ev.clientX - (r.left + r.width / 2), dy = ev.clientY - (r.top + r.height / 2);
-      var d = Math.sqrt(dx * dx + dy * dy), max = r.width / 2 - 8;
+      var dx = ev.clientX - cx, dy = ev.clientY - cy;
+      var d = Math.sqrt(dx * dx + dy * dy), max = el.offsetWidth / 2 - 8;
       if (d > max) { dx = dx / d * max; dy = dy / d * max; d = max; }
       knob.style.transform = 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px))';
       var mag = d / max;
       input[key] = mag > 0.18 ? { x: dx / max, y: dy / max } : null;
       if (key === 'stickAim' && mag <= 0.35) input[key] = null;
     }
-    el.addEventListener('pointerdown', function (ev) {
+    zone.addEventListener('pointerdown', function (ev) {
+      if (pid !== null || G.screen !== 'playing') return;
       audioInit(); document.body.classList.add('touch');
-      pid = ev.pointerId; el.setPointerCapture(pid); setVec(ev); ev.preventDefault();
+      pid = ev.pointerId; try { zone.setPointerCapture(pid); } catch (err) { /* synthetic pointer */ }
+      place(ev.clientX, ev.clientY); el.classList.add('active'); setVec(ev); ev.preventDefault();
     });
-    el.addEventListener('pointermove', function (ev) { if (ev.pointerId === pid) setVec(ev); });
+    zone.addEventListener('pointermove', function (ev) { if (ev.pointerId === pid) setVec(ev); });
     function end(ev) {
       if (ev.pointerId !== pid) return;
       pid = null; input[key] = null;
       knob.style.transform = 'translate(-50%,-50%)';
+      el.classList.remove('active', 'floating');
+      el.style.left = el.style.top = el.style.right = el.style.bottom = '';
     }
-    el.addEventListener('pointerup', end);
-    el.addEventListener('pointercancel', end);
+    zone.addEventListener('pointerup', end);
+    zone.addEventListener('pointercancel', end);
   }
-  bindStick('stick-move', 'stickMove');
-  bindStick('stick-aim', 'stickAim');
+  bindStick('.tc-zone-move', 'stick-move', 'stickMove');
+  bindStick('.tc-zone-aim', 'stick-aim', 'stickAim');
   $('btn-bomb').addEventListener('pointerdown', function (ev) {
     ev.preventDefault(); audioInit();
+    $('btn-bomb').classList.add('on');
     var aim = aimPoint();
     throwBomb(aim.x, aim.y);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) {
+    $('btn-bomb').addEventListener(t, function () { $('btn-bomb').classList.remove('on'); });
   });
 
   window.addEventListener('keydown', function (ev) {
@@ -1187,6 +1322,7 @@
     if (ev.repeat) return;
     if (ev.code === 'KeyM') toggleMute();
     if ((ev.code === 'Escape' || ev.code === 'KeyP')) {
+      if (ev.code === 'Escape' && fsElement()) return; // Esc leaves fullscreen, no pause
       if (G.screen === 'playing') pauseGame();
       else if (G.screen === 'panel' && G.panelKind === 'pause') resumeGame();
     }
@@ -1241,18 +1377,52 @@
   });
   $('ov-tertiary').addEventListener('click', function () { toMenu(); });
 
+  /* ---------- fullscreen: red button in-game, also in the menu ----------
+     iPhone Safari has no element fullscreen: button hidden. If the request
+     is refused (iframe without allowfullscreen) it hides itself. */
+  var btnFs = $('btn-fullscreen');
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fsSupported() {
+    var el = document.documentElement;
+    return !!((document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+              (el.requestFullscreen || el.webkitRequestFullscreen));
+  }
+  function syncFs() { btnFs.setAttribute('aria-label', fsElement() ? 'Exit fullscreen' : 'Enter fullscreen'); }
+  if (!fsSupported()) btnFs.classList.add('hidden');
+  document.addEventListener('fullscreenchange', syncFs);
+  document.addEventListener('webkitfullscreenchange', syncFs);
+  btnFs.addEventListener('click', function () {
+    audioInit();
+    try {
+      var pr;
+      if (fsElement()) pr = document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen();
+      else {
+        var el = document.documentElement;
+        pr = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen();
+      }
+      if (pr && pr.catch) pr.catch(function () { btnFs.classList.add('hidden'); });
+    } catch (err) { btnFs.classList.add('hidden'); }
+    btnFs.blur();
+  });
+
   /* ---------- sizing + loop ---------- */
   function resize() {
     dpr = Math.min(2, window.devicePixelRatio || 1);
-    var w = canvas.clientWidth, h = canvas.clientHeight;
+    var w = window.innerWidth, h = window.innerHeight;
     if (!w || !h) return;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
-    viewH = clamp(W * h / w, 480, 1080);
+    /* the shaft lives below the HUD signs; rock and timber fill the rest */
+    var sb = $('scoreboard');
+    var hudTop = (G.screen !== 'start' && sb && !sb.classList.contains('hidden'))
+      ? sb.getBoundingClientRect().bottom + 10
+      : (w <= 640 ? 158 : h <= 520 ? 92 : 112);
+    var availH = Math.max(200, h - hudTop);
+    viewH = clamp(W * availH / w, 480, 1080);
     viewW = W;
-    scale = Math.min(w / viewW, h / viewH);
+    scale = Math.min(w / viewW, availH / viewH);
     offX = (w - viewW * scale) / 2;
-    offY = (h - viewH * scale) / 2;
+    offY = hudTop + (availH - viewH * scale) / 2;
   }
   window.addEventListener('resize', resize);
   window.addEventListener('pewplay-theme', function () { tile = null; });
