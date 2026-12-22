@@ -1,9 +1,10 @@
 {
   "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
   "title": "Fall Back Hero",
-  "description": "Fall down five collapsing mine shafts with Wick the lantern robot in this free twin-stick shooter: the rubble never stops, so keep moving and reach the lift.",
+  "seoTitle": "Fall Back Hero: Free Twin-Stick Shooter Online",
+  "description": "Fall Back Hero is a free browser twin-stick shooter: blast creatures, outrun the collapsing rubble and reach the lift in five mine shafts.",
   "about": "The old crystal mine is caving in behind Wick, a little lantern robot who stayed down too long. A wall of rubble scrolls down every shaft and never stops: dawdle, backtrack for loot, or get pinned in a corner, and the collapse front will catch you. Your only way out is down, to the lift at the bottom of each of the five shafts.\n\nAim freely and hold fire to blast diamond shardlings that swarm out of spawning mounds, round spitters that lob glowing orbs, square burrowers that burst out of cracked ground marked with a red cross, and spiked mines that explode on contact. Bombs land where you aim and clear whole crowds and mounds, but you only carry a few, so grab bomb crates to refill them and medkits to patch your hearts. Crystals are worth points if you dare to detour for them.\n\nThree modes: Gentle slows the collapse and gives you five heroes, Classic gives you three, and Heroic speeds the front up and pays 1.5x points. Clear all five shafts and the last lift rises into daylight — then you can fall again, faster.",
-  "howToPlay": "Keep falling back down the shaft before the striped collapse front catches you at the top. Shoot the critters, throw bombs at mounds and crowds, grab medkits, bomb crates and crystals, and reach the lift at the bottom to clear the shaft. Lose all your heroes and the mine keeps Wick.",
+  "howToPlay": "In Fall Back Hero your goal is to guide the robot Wick down five collapsing shafts to the lift at the bottom of each. Stay ahead of the striped collapse front that scrolls from the top. Move with WASD or the arrows, aim and fire with the mouse or I J K L, and throw bombs at mounds and crowds. Grab medkits for hearts, bomb crates for refills and crystals for points.\n\nYou clear a shaft by reaching its lift, and you lose when all your heroes are gone. Gentle mode slows the collapse and gives five heroes and five hearts. Classic gives three heroes. Heroic speeds up the front and critters and pays 1.5x points. After the fifth lift you can loop again, faster.",
   "controls": [
     {
       "input": "W A S D or arrow keys",
@@ -46,6 +47,10 @@
     "Save at least one bomb for the last shaft, where mounds and mines crowd the lift approach."
   ],
   "faq": [
+    {
+      "question": "How do you play Fall Back Hero?",
+      "answer": "Keep moving down the shaft, shoot the critters, save bombs for spawning mounds and reach the lift before the falling rubble catches you. Collect medkits and bomb crates to stay alive longer."
+    },
     {
       "question": "Is Fall Back Hero free to play?",
       "answer": "Yes, it is completely free and runs in your browser with nothing to install."
